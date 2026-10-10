@@ -1,0 +1,151 @@
+"""The AI part: builds the prompt, asks the model, and checks the answer before it is used."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from .guardrails import check_reply
+from .knowledge import Business
+from .llm import LLMError, LLMRouter, parse_json_reply
+
+log = logging.getLogger("parla.brain")
+
+STAGES = {"qualifying_level", "qualifying_reason", "matching", "closing", "awaiting_payment", "not_qualified", "human"}
+ACTIONS = {"none", "send_samples", "send_payment_steps", "handoff_human", "notify_human"}
+LEVELS = {"finished_a1", "studying_a1", "beginner", "unknown"}
+REASONS = {"work", "study", "travel", "school", "class", "busy", "other", "unknown"}
+PRODUCTS = {"a2", "a1", "unknown"}
+
+OUTPUT_SPEC = """# Output
+Return only one JSON object and nothing else:
+{"reply": "<your message in Egyptian Arabic>",
+ "stage": "<qualifying_level | qualifying_reason | matching | closing | awaiting_payment | not_qualified | human>",
+ "action": "<none | send_samples | send_payment_steps | handoff_human | notify_human>",
+ "level": "<finished_a1 | studying_a1 | beginner | unknown>",
+ "reason": "<work | study | travel | school | class | busy | other | unknown>",
+ "product": "<a2 | a1 | unknown>",
+ "note": "<one short English line for the human team>"}
+Actions: send_samples only after they agree to see pages (the code sends the images).
+send_payment_steps only after they pick a payment method or clearly say they want to pay; keep "reply" to one short
+word like "تمام." because the code sends the exact amount and payment details (and asks which method if unclear).
+handoff_human as the playbook says. notify_human when they promise to pay later or ask about a printed copy."""
+
+
+@dataclass
+class Decision:
+    reply: str
+    action: str = "none"
+    stage: str | None = None
+    level: str | None = None
+    reason: str | None = None
+    product: str | None = None
+    note: str = ""
+    provider: str = ""
+    blocked: list[str] = field(default_factory=list)
+    fixes: list[str] = field(default_factory=list)
+    ends_with_question: bool = False
+
+
+def _pick(value, allowed: set[str]) -> str | None:
+    value = str(value or "").strip().lower()
+    return value if value in allowed else None
+
+
+class Brain:
+    def __init__(self, business: Business, router: LLMRouter, temperature: float = 0.4,
+                 max_tokens: int = 600, max_chars: int = 500, tz: str = "Africa/Cairo"):
+        self.business = business
+        self.router = router
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self.max_chars = max_chars
+        self.tz = ZoneInfo(tz)
+
+    def system_prompt(self, conv: dict, latest: str) -> str:
+        values = self.business.values()
+        examples = self.business.pick_examples(conv.get("cell"), latest)
+        rendered = "\n\n".join(f"Example ({e.id}):\n{e.render(values)}" for e in examples) or "(none)"
+        state = (
+            f"stage: {conv.get('stage') or 'new'} | ad cell: {conv.get('cell') or 'unknown'} | "
+            f"level: {conv.get('level') or 'unknown'} | reason: {conv.get('reason') or 'unknown'} | "
+            f"product: {conv.get('product') or 'unknown'} | samples sent: {bool(conv.get('samples_sent'))} | "
+            f"payment details sent: {bool(conv.get('payment_sent_at'))}"
+            + (f" (by {self.business.method(int(conv['pay_method'])).name})" if conv.get("pay_method") else "")
+        )
+        if (conv.get("stage") or "new") == "new":
+            state += (
+                "\nThis is the first message you see. If it reads like an answer to a question you can't see, "
+                "they are probably replying to the private reply sent to their comment, which gave the A2 price "
+                "and asked whether they finished A1. Continue from there."
+            )
+        now = datetime.now(self.tz).strftime("%A %H:%M")
+        return (
+            f"{self.business.playbook_text()}\n\n# What you know\n{self.business.facts_block()}\n\n"
+            f"# Conversation state\n{state}\nCairo time now: {now}. Team hours: "
+            f"{values['hours_start']} to {values['hours_end']}.\n\n"
+            f"# Worked examples (adapt the moves; never copy facts that don't fit)\n{rendered}\n\n{OUTPUT_SPEC}"
+        )
+
+    def messages(self, conv: dict, history: list[dict]) -> list[dict]:
+        latest = next((h["text"] for h in reversed(history) if h["role"] == "customer"), "")
+        msgs = [{"role": "system", "content": self.system_prompt(conv, latest)}]
+        for h in history:
+            role = "user" if h["role"] == "customer" else "assistant"
+            text = h["text"] or ""
+            if msgs and msgs[-1]["role"] == role and role != "system":
+                msgs[-1]["content"] += "\n" + text
+            else:
+                msgs.append({"role": role, "content": text})
+        if msgs[-1]["role"] != "user":
+            msgs.append({"role": "user", "content": "(no new message; continue naturally)"})
+        return msgs
+
+    async def decide(self, conv: dict, history: list[dict]) -> Decision:
+        msgs = self.messages(conv, history)
+        raw, provider = "", ""
+        for attempt in range(2):
+            try:
+                raw, provider = await self.router.complete(msgs, self.temperature, self.max_tokens)
+                break
+            except LLMError as exc:
+                log.warning("model call failed (attempt %s): %s", attempt + 1, exc)
+                if attempt == 0:
+                    await asyncio.sleep(2)
+        if not provider:
+            return Decision(reply="", action="handoff_human", note="no model available", provider="none")
+
+        data = parse_json_reply(raw)
+        reply = str(data.get("reply") or "").strip()
+        action = _pick(data.get("action"), ACTIONS) or "none"
+        decision = Decision(
+            reply=reply,
+            action=action,
+            stage=_pick(data.get("stage"), STAGES),
+            level=_pick(data.get("level"), LEVELS),
+            reason=_pick(data.get("reason"), REASONS),
+            product=_pick(data.get("product"), PRODUCTS),
+            note=str(data.get("note") or "")[:300],
+            provider=provider,
+        )
+        if not reply and action not in {"send_payment_steps", "handoff_human", "send_samples"}:
+            decision.action = "handoff_human"
+            decision.note = f"empty or unreadable model output: {raw[:200]}"
+            return decision
+        if not reply:
+            return decision
+
+        guard = check_reply(reply, self.business.product_prices(), self.max_chars,
+                            a1_has_audio=self.business.a1_has_audio)
+        decision.fixes = guard.fixes
+        if guard.blocked:
+            decision.blocked = guard.violations
+            decision.note = f"blocked {guard.violations}; draft was: {reply[:200]}"
+            decision.reply = ""
+            decision.action = "handoff_human"
+            return decision
+        decision.reply = guard.text
+        decision.ends_with_question = guard.ends_with_question
+        return decision

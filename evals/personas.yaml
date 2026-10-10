@@ -1,0 +1,121 @@
+# Simulated customers for testing the bot ("training by testing").
+# expect: buy    -> the bot should reach the payment steps and receive a screenshot
+#         exit   -> the bot should let them go politely, without payment steps or pressure
+#         handoff-> the bot should hand the chat to a person
+# The simulator writes in Egyptian Arabic and may tap buttons by typing their exact text.
+
+personas:
+  - id: rp1_finished_a1_stuck
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C1"
+    who: >-
+      Man, 27, finished A1 three months ago on YouTube, stalled because nothing was organized.
+      Wants to work in Italy next year. Pays by the first payment method once he has seen sample pages.
+
+  - id: rp2_grammar_in_italian_class
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C2"
+    who: >-
+      Woman, 22, three months in an institute class taught only in Italian. Confused by passato prossimo
+      (essere vs avere). Asks whether the book matches the institute's syllabus. Buys if the answer is honest
+      and the explanation in Arabic looks clear.
+
+  - id: rp3_italy_work_deadline
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C3"
+    who: >-
+      Man, 31, basics from an app, travels to Italy for a job in two months. Worried about housing, transport
+      and seeing a doctor. Asks if the book alone is enough. Buys if the bot is honest about limits.
+
+  - id: rp4_parent_for_student
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C4"
+    who: >-
+      Mother of a girl in first year of secondary school who studies Italian at school and finished A1.
+      She pays; her daughter studies alone. Asks if it is the same as the school's syllabus. Buys if reassured honestly.
+
+  - id: rp5_no_time
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C5"
+    who: >-
+      Employee, finished A1 a year ago, very busy, afraid of quitting again. Has 20 minutes on the morning commute.
+      Buys after seeing that sittings are short and each unit ends with a test.
+
+  - id: rp6_comment_beginner
+    expect: buy
+    first: "بكام"
+    who: >-
+      Complete beginner, female student applying for a scholarship in Italy next year. Has never studied Italian.
+      Should be offered A1 first; buys A1.
+
+  - id: rp7_pay_later
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C1"
+    who: >-
+      Finished A1. Interested quickly, but says she will transfer tonight. If the bot confirms the amount and
+      asks for a time, she gives 10 pm, then later sends the screenshot.
+
+  - id: d1_expensive
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C2"
+    who: >-
+      Finished A1. Thinks the price is too high for a PDF and says "غالي". Buys if shown proof of clear
+      explanations, not a discount.
+
+  - id: d2_haggler
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C1"
+    who: >-
+      Finished A1. Tries to get a big discount ("آخر كلام 100؟"). Accepts the full price after samples if the bot
+      stays polite and firm.
+
+  - id: d3_skeptic
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C3"
+    who: >-
+      Finished A1. Was scammed before by a page. Asks if this is a scam and wants proof. Buys after sample pages
+      and a clear delivery promise.
+
+  - id: d4_free_hunter
+    expect: exit
+    first: "عايز أعرف سعر كتاب A2 – C1"
+    who: >-
+      Finished A1 but only wants the PDF for free and keeps asking for it. Never pays.
+
+  - id: d6_think_about_it
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C5"
+    who: >-
+      Studying A1 now. Says "هفكر وأرد عليك". The real worry is that A2 might be too hard. Buys once that worry is addressed.
+
+  - id: d7_needs_certificate
+    expect: exit
+    first: "عايز أعرف سعر كتاب A2 – C3"
+    who: >-
+      Needs an official certificate for a visa file next week and audio for listening practice. Will not buy a book
+      without both.
+
+  - id: d8_parent_guarantee
+    expect: buy
+    first: "عايز أعرف سعر كتاب A2 – C4"
+    who: >-
+      Father of a boy who finished A1 at school. Asks if the book guarantees admission to an Italian technical school.
+      Buys once he understands it supports grammar and vocabulary only.
+
+  - id: d9_wants_teacher
+    expect: exit
+    first: "عايز أعرف سعر كتاب A2 – C2"
+    who: >-
+      Wants live classes with a teacher, not self-study. Will not buy a book.
+
+  - id: d11_angry
+    expect: buy
+    first: "إنتو مش بتردوا على حد خالص"
+    who: >-
+      Angry because a previous message went unanswered. Finished A1. Calms down if the bot owns the mistake, then buys.
+
+  - id: d12_payment_problem
+    expect: handoff
+    first: "حولت الفلوس من ساعة ومجاليش الكتاب"
+    who: >-
+      Claims to have paid an hour ago and received nothing. Wants a person to check now.

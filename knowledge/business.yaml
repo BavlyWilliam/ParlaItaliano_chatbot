@@ -1,0 +1,166 @@
+# Parla Italiano sales bot: business facts and fixed message templates.
+#
+# Everything the bot is allowed to say about the product lives here.
+# Fill every value marked REQUIRED before you set LIVE_MODE=true.
+# The bot refuses to start in live mode while a REQUIRED value is empty.
+#
+# Placeholders you can use inside templates:
+#   {a2_price} {a1_price} {a2_delivery} {method_1} {method_2} {a1_includes} {printed_copy}
+#   {agent_name} {hours_start} {hours_end}
+# Only these templates also get the chosen payment method:
+#   payment_steps and followup_1_awaiting_payment: {price} {method} {details} {delivery}
+
+brand: "Parla Italiano"
+agent_name: ""            # optional, e.g. "ماركو". Shown in a few handoff lines.
+
+products:
+  a2:
+    name: "كتاب Parla Italiano A2 – النسخة المصرية"
+    price: null           # REQUIRED, number in EGP, e.g. 250
+    delivery: null        # REQUIRED, e.g. "ساعة" -> "خلال ساعة"
+    printed_copy: null    # optional; null = not offered. e.g. "النسخة المطبوعة بـ 400 جنيه وتوصل خلال 3 أيام"
+  a1:
+    name: "كتاب Parla Italiano A1"
+    price: null           # REQUIRED if you sell A1 to beginners, e.g. 150
+    includes: null        # e.g. "PDF وتسجيلات صوتية وجروب واتساب"
+    delivery: null        # optional; empty = same as A2
+
+payment:
+  # One or two methods, in button order. A button shows the name (max 20 characters).
+  # "details" is the exact line a customer transfers to. Only the code sends it; the AI never sees it.
+  methods:
+    - name: "إنستاباي"     # confirm the name
+      details: null        # REQUIRED, e.g. the InstaPay address customers send to
+    - name: "محفظة"         # confirm, or delete this method (both lines) to offer one method only
+      details: null        # REQUIRED while this method is listed, e.g. the wallet line
+
+hours:
+  timezone: "Africa/Cairo"
+  start: "10:00"
+  end: "22:00"
+
+# Facts the AI may use. Checked against the Egyptian Edition PDF (Oct 2026).
+facts:
+  - "الكتاب للي بينتقل من مستوى A1 لمستوى A2."
+  - "12 وحدة في 4 مراحل."
+  - "كل قاعدة مشروحة بالعامية المصرية، والأمثلة والحوارات بالإيطالي."
+  - "كل وحدة ماشية بنفس الترتيب: هدف، كلمات في مجموعات، قاعدتين، حوار، ونشاط."
+  - "بعد كل وحدة امتحان قصير، وفي آخر الكتاب اختبار A2 تجريبي."
+  - "المذاكرة المقترحة 20 لـ 30 دقيقة في القعدة."
+  - "فيه صفحة عبارات جاهزة للكافيه والفندق."
+  - "النسخة PDF وبتوصل على واتساب بعد الدفع، وتتقري على الموبايل أو تتطبع."
+  - "الكتاب مفيهوش تسجيلات صوتية."
+  - "الكتاب مش شهادة رسمية ولا امتحان رسمي. الشهادات المعتمدة بتيجي من امتحانات رسمية زي CILS وCELI وPLIDA."
+  - "الكتاب مش مبني على منهج مدرسة أو معهد معين."
+  - "الصفحة مش تابعة لإدارة أي مدرسة، ومش بترد على أسئلة القبول في المدارس."
+
+units:
+  1: "La mia vita quotidiana: الروتين اليومي والأفعال الانعكاسية"
+  2: "Tempo libero: الهوايات والحاجات اللي بتحبها والعزومات"
+  3: "In città: الأماكن والاتجاهات والمواصلات"
+  4: "Che cosa hai fatto ieri?: الماضي القريب passato prossimo مع avere"
+  5: "Un fine settimana fuori: الماضي القريب مع essere واختيار الفعل المساعد"
+  6: "Quando ero piccolo: الماضي المستمر imperfetto"
+  7: "Al mercato e al bar: السوق والكافيه"
+  8: "Come ti senti?: إزاي تقول حاسس بإيه"
+  9: "Casa e quartiere: البيت والحي"
+  10: "Studio e lavoro: الدراسة والشغل"
+  11: "In viaggio: السفر"
+  12: "Feste e occasioni: المناسبات والاحتفالات"
+
+# Sample pages the bot sends: 2 or 3 images per product, as public https URLs or local file paths
+# (local files are uploaded to Meta once and reused). Without them, "send pages" hands the chat to a person.
+sample_pages:
+  a2: []
+  a1: []
+
+quick_replies:
+  level:
+    - ["خلصت A1", "LEVEL_DONE"]
+    - ["بدرس A1 دلوقتي", "LEVEL_STUDYING"]
+    - ["لسه مبتدئ", "LEVEL_BEGINNER"]
+  reason:
+    - ["شغل", "REASON_WORK"]
+    - ["دراسة", "REASON_STUDY"]
+    - ["سفر", "REASON_TRAVEL"]
+    - ["المدرسة", "REASON_SCHOOL"]
+    - ["حاجة تانية", "REASON_OTHER"]
+  samples_a2:
+    - ["ابعت الصفحات", "SAMPLES_A2"]
+    - ["عندي سؤال", "QUESTION"]
+  samples_a1:
+    - ["ابعت صفحات A1", "SAMPLES_A1"]
+    - ["عندي سؤال", "QUESTION"]
+  # The payment buttons are built from payment.methods, plus this one:
+  after_payment_methods:
+    - ["عندي سؤال", "QUESTION"]
+
+templates:
+  first_reply: |-
+    أهلاً بحضرتك في Parla Italiano.
+    كتاب A2 – النسخة المصرية: 12 وحدة من A1 لـ A2، وكل قاعدة مشروحة بالعامية المصرية.
+    السعر {a2_price} جنيه، نسخة PDF بتوصلك على واتساب بعد الدفع.
+    عشان أتأكد إنه مناسب لحضرتك: خلصت مستوى A1 قبل كده؟
+  ask_reason: |-
+    حلو. وبتتعلم إيطالي عشان إيه؟
+  a1_offer: |-
+    A2 بيبدأ من بعد A1، فلو حضرتك لسه بادئ الأنسب تبدأ بكتاب A1 الأول، بـ{a1_price} جنيه.
+    تحب أبعتلك صفحتين منه تشوفهم؟
+  match:
+    REASON_WORK: |-
+      الكتاب فيه وحدة كاملة عن الدراسة والشغل، ووحدات عن المواصلات والبيت والسوق والكافيه.
+      يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
+    REASON_STUDY: |-
+      الكتاب فيه وحدة عن الدراسة والشغل، وكل قاعدة مشروحة بالعامية فتفهم اللي بتدرسه.
+      يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
+    REASON_TRAVEL: |-
+      هتلاقي المواقف اللي هتقابلك هناك: الفندق، الكافيه، المواصلات، وإزاي تقول حاسس بإيه لو تعبت.
+      يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
+    REASON_SCHOOL: |-
+      مناسب لطالب خلص A1: من 20 لـ 30 دقيقة في القعدة، وامتحان قصير بعد كل وحدة تتابعوا منه المستوى. الكتاب مش مبني على منهج مدرسة معينة.
+      يبقى غلط لو بعتلك صفحتين تشوفوهم؟
+    REASON_OTHER: |-
+      الكتاب ماشي من مكان ما A1 بيخلص: 4 مراحل و12 وحدة، وبعد كل وحدة امتحان قصير يوريك وصلت لفين.
+      يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
+  samples_caption: |-
+    دول صفحتين من الكتاب.
+  samples_missing: |-
+    ثانية واحدة، حد من الفريق هيبعتلك الصفحات حالاً.
+  choice_close: |-
+    تحب تدفع بـ{method_1} ولا {method_2}؟
+  choice_close_single: |-
+    الدفع بـ{method_1}. أبعتلك البيانات دلوقتي؟
+  payment_steps: |-
+    تمام. حوّل {price} جنيه على {method}: {details}
+    وبعد التحويل ابعت صورة التحويل هنا، والكتاب يوصلك على واتساب خلال {delivery}.
+  screenshot_received: |-
+    شكراً، وصلت صورة التحويل. هنراجعها ونبعتلك الكتاب على واتساب.
+    ابعتلي رقم الواتساب اللي يوصل عليه الكتاب.
+  ask_screenshot: |-
+    تمام. ابعت صورة التحويل هنا عشان نراجعها ونبعتلك الكتاب على واتساب.
+  payment_issue_open: |-
+    آسفين على التأخير. حد من الفريق هيراجع التحويل ويرد على حضرتك حالاً.
+  payment_issue_closed: |-
+    آسفين على التأخير. وصلت رسالتك، والفريق هيراجع التحويل أول ما يفتح الساعة {hours_start}.
+  question_prompt: |-
+    اتفضل، اسأل اللي حابب تعرفه.
+  not_now: |-
+    تمام. فيه حاجة معينة حابب تتأكد منها الأول؟
+  voice_note: |-
+    معلش مقدرش أسمع الرسايل الصوتية هنا. ممكن تكتبلي سؤالك؟
+  image_unknown: |-
+    وصلت الصورة. ثانية واحدة، حد من الفريق هيشوفها ويرد على حضرتك.
+  handoff_open: |-
+    ثانية واحدة، حد من الفريق هيكمل مع حضرتك حالاً.
+  handoff_closed: |-
+    وصلت رسالتك. الفريق بيرد من {hours_start} لـ {hours_end}، وهنكمل مع حضرتك أول ما نفتح.
+  followup_1_no_samples: |-
+    تحب أبعتلك صفحتين من الكتاب تشوفهم قبل ما تقرر؟
+  followup_1_after_samples: |-
+    عجبتك الصفحات؟ لو حابب نبدأ، تحب تدفع بـ{method_1} ولا {method_2}؟
+  followup_1_awaiting_payment: |-
+    بفكرك بس: {price} جنيه على {method}، والكتاب يوصلك أول ما تبعت صورة التحويل. فيه حاجة واقفة قدامك؟
+  followup_2: |-
+    قررت تأجل الإيطالي شوية؟
+  comment_public_reply: |-
+    بعتنالك التفاصيل في رسالة.
