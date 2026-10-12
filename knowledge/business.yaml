@@ -4,6 +4,9 @@
 # Fill every value marked REQUIRED before you set LIVE_MODE=true.
 # The bot refuses to start in live mode while a REQUIRED value is empty.
 #
+# Last updated 12 Oct 2026 from the offers Prof. Marco sent in Messenger on 11-12 Oct and the
+# 11 Oct offer posts. Confirm anything marked CHECK with Marco before going live.
+#
 # Placeholders you can use inside templates:
 #   {a2_price} {a1_price} {a2_delivery} {method_1} {method_2} {a1_includes} {printed_copy}
 #   {agent_name} {hours_start} {hours_end}
@@ -16,43 +19,61 @@ agent_name: ""            # optional, e.g. "ماركو". Shown in a few handoff 
 products:
   a2:
     name: "كتاب Parla Italiano A2 – النسخة المصرية"
-    price: null           # REQUIRED, number in EGP, e.g. 250
-    delivery: null        # REQUIRED, e.g. "ساعة" -> "خلال ساعة"
-    printed_copy: null    # optional; null = not offered. e.g. "النسخة المطبوعة بـ 400 جنيه وتوصل خلال 3 أيام"
+    price: 350            # PDF + 4 weekly online sessions with Prof. Marco + WhatsApp support group
+    delivery: "ساعة"      # "خلال ساعة" after the transfer is checked, 10:00-22:00. CHECK: Marco says "فوراً".
+    printed_copy: "PDF ونسخة مطبوعة و4 حصص بـ 500 جنيه، والتوصيل عليه حسب المنطقة"
   a1:
     name: "كتاب Parla Italiano A1"
-    price: null           # REQUIRED if you sell A1 to beginners, e.g. 150
-    includes: null        # e.g. "PDF وتسجيلات صوتية وجروب واتساب"
-    delivery: null        # optional; empty = same as A2
+    price: 350            # same package as A2, for beginners
+    includes: "PDF وتسجيلات صوتية بـQR code و4 حصص أونلاين مع Prof. Marco وجروب واتساب للأسئلة"
+    delivery: null        # empty = same as A2
+
+# Other prices the bot may say. Any other amount in an AI reply is blocked and the chat goes to a person.
+extra_prices:
+  printed_copy: 500       # PDF + printed copy + 4 sessions (A1 or A2); delivery extra
+  bundle: 600             # A1 + A2 PDFs + 8 sessions
+  separately: 700         # A1 + A2 bought one by one (350 + 350): the bundle's "بدل 700"
+  private_class: 80       # one private online class, 1.5 hours
+  speaking_test: 150      # placement test with a speaking part with Prof. Marco
+  # The speaking test's credit toward a book (50 or 75 EGP) is not decided yet. Add it here and to
+  # facts once it is; until then the bot hands that question to a person.
 
 payment:
   # One or two methods, in button order. A button shows the name (max 20 characters).
   # "details" is the exact line a customer transfers to. Only the code sends it; the AI never sees it.
   methods:
-    - name: "إنستاباي"     # confirm the name
-      details: null        # REQUIRED, e.g. the InstaPay address customers send to
-    - name: "محفظة"         # confirm, or delete this method (both lines) to offer one method only
-      details: null        # REQUIRED while this method is listed, e.g. the wallet line
+    - name: "إنستاباي"
+      details: "رقم 01210766749"   # the number Marco sends in Messenger. CHECK: the account name the payer sees.
+    - name: "محفظة"
+      details: "رقم 01210766749"
 
 hours:
   timezone: "Africa/Cairo"
   start: "10:00"
   end: "22:00"
 
-# Facts the AI may use. Checked against the Egyptian Edition PDF (Oct 2026).
+# Facts the AI may use. Nothing else about the product, prices or sessions.
 facts:
-  - "الكتاب للي بينتقل من مستوى A1 لمستوى A2."
-  - "12 وحدة في 4 مراحل."
+  - "Prof. Marco Ashraf بيدرّس إيطالي من الصفر لحد A2، أونلاين، وكمان بيجهّز الطلاب لدخول دون بوسكو."
+  - "كتاب A1 للي بيبدأ من الصفر. كتاب A2 للي خلص A1."
+  - "كل كتاب نسخة PDF ومعاه 4 حصص أونلاين مع Prof. Marco، حصة كل أسبوع لمدة ساعة ونص، وجروب واتساب للأسئلة. الكتاب الواحد بـ 350 جنيه."
+  - "PDF ونسخة مطبوعة و4 حصص: 500 جنيه، والتوصيل عليه حسب المنطقة."
+  - "باقة الكتابين A1 وA2 و8 حصص (4 لكل كتاب): 600 جنيه بدل 700 لو اتشروا لوحدهم."
+  - "حصة برايفت أونلاين لوحدها من غير كتاب: 80 جنيه لمدة ساعة ونص."
+  - "الحصص مرة في الأسبوع. لو حد عايز حصص أكتر، متاح لحد 3 مرات في الأسبوع كحصص برايفت."
   - "كل قاعدة مشروحة بالعامية المصرية، والأمثلة والحوارات بالإيطالي."
-  - "كل وحدة ماشية بنفس الترتيب: هدف، كلمات في مجموعات، قاعدتين، حوار، ونشاط."
-  - "بعد كل وحدة امتحان قصير، وفي آخر الكتاب اختبار A2 تجريبي."
+  - "كتاب A2 فيه 12 وحدة في 4 مراحل. بعد كل وحدة امتحان قصير، وفي آخر الكتاب اختبار A2 تجريبي."
   - "المذاكرة المقترحة 20 لـ 30 دقيقة في القعدة."
-  - "فيه صفحة عبارات جاهزة للكافيه والفندق."
-  - "النسخة PDF وبتوصل على واتساب بعد الدفع، وتتقري على الموبايل أو تتطبع."
-  - "الكتاب مفيهوش تسجيلات صوتية."
-  - "الكتاب مش شهادة رسمية ولا امتحان رسمي. الشهادات المعتمدة بتيجي من امتحانات رسمية زي CILS وCELI وPLIDA."
-  - "الكتاب مش مبني على منهج مدرسة أو معهد معين."
-  - "الصفحة مش تابعة لإدارة أي مدرسة، ومش بترد على أسئلة القبول في المدارس."
+  - "كتاب A1 معاه تسجيلات صوتية بـQR code. تسجيلات كتاب A2 لسه مش جاهزة."
+  - "فيه اختبار تحديد مستوى مكتوب مجاني أونلاين، 30 دقيقة، بيقولك تبدأ بـA1 ولا A2."
+  - "اختبار تحديد المستوى مع جزء كلام مع Prof. Marco: 150 جنيه."
+  - "الدفع إنستاباي أو محفظة. بعد التحويل بنحتاج صورة التحويل واسم حضرتك ورقم الواتساب."
+  - "الكتاب بيوصل على واتساب بعد ما نتأكد من التحويل، ومعاه مواعيد الحصص."
+  - "إحنا بنوصل لحد مستوى A2 دلوقتي. مفيش كورس B1 أو B2."
+  - "الكتب مش شهادة رسمية ولا امتحان رسمي. الشهادات المعتمدة بتيجي من امتحانات رسمية زي CILS وCELI وPLIDA."
+  - "الكتب مش مبنية على منهج مدرسة أو معهد معين."
+  - "الصفحة مستقلة ومش تابعة لإدارة معهد دون بوسكو، ومش بترد على أسئلة القبول."
+  - "تفاصيل تحضير دون بوسكو وحصص المدارس في السنتر (دوران شبرا) بيقولها حد من الفريق."
 
 units:
   1: "La mia vita quotidiana: الروتين اليومي والأفعال الانعكاسية"
@@ -97,30 +118,29 @@ quick_replies:
 
 templates:
   first_reply: |-
-    أهلاً بحضرتك في Parla Italiano.
-    كتاب A2 – النسخة المصرية: 12 وحدة من A1 لـ A2، وكل قاعدة مشروحة بالعامية المصرية.
-    السعر {a2_price} جنيه، نسخة PDF بتوصلك على واتساب بعد الدفع.
-    عشان أتأكد إنه مناسب لحضرتك: خلصت مستوى A1 قبل كده؟
+    أهلاً بحضرتك في Parla Italiano مع Prof. Marco.
+    الكتاب (A1 أو A2) نسخة PDF + 4 حصص أونلاين مع Prof. Marco، حصة كل أسبوع، + جروب واتساب للأسئلة: {a2_price} جنيه.
+    عشان أقولك تبدأ بأنهي كتاب: حضرتك خلصت مستوى A1 قبل كده؟
   ask_reason: |-
     حلو. وبتتعلم إيطالي عشان إيه؟
   a1_offer: |-
-    A2 بيبدأ من بعد A1، فلو حضرتك لسه بادئ الأنسب تبدأ بكتاب A1 الأول، بـ{a1_price} جنيه.
-    تحب أبعتلك صفحتين منه تشوفهم؟
+    يبقى نبدأ صح بكتاب A1: PDF وتسجيلات صوتية و4 حصص مع Prof. Marco وجروب واتساب، بـ{a1_price} جنيه.
+    يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
   match:
     REASON_WORK: |-
-      الكتاب فيه وحدة كاملة عن الدراسة والشغل، ووحدات عن المواصلات والبيت والسوق والكافيه.
+      كتاب A2 فيه وحدة كاملة عن الدراسة والشغل، ووحدات عن المواصلات والبيت والسوق، والحصص مع Prof. Marco بتخليك تتكلم.
       يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
     REASON_STUDY: |-
-      الكتاب فيه وحدة عن الدراسة والشغل، وكل قاعدة مشروحة بالعامية فتفهم اللي بتدرسه.
+      كتاب A2 فيه وحدة عن الدراسة والشغل، وكل قاعدة مشروحة بالعامية، وفي الحصص بتسأل Prof. Marco في أي حاجة واقفة معاك.
       يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
     REASON_TRAVEL: |-
-      هتلاقي المواقف اللي هتقابلك هناك: الفندق، الكافيه، المواصلات، وإزاي تقول حاسس بإيه لو تعبت.
+      هتلاقي المواقف اللي هتقابلك هناك: الفندق، الكافيه، المواصلات، وإزاي تقول حاسس بإيه لو تعبت. والحصص بتتمرن فيها كلام.
       يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
     REASON_SCHOOL: |-
-      مناسب لطالب خلص A1: من 20 لـ 30 دقيقة في القعدة، وامتحان قصير بعد كل وحدة تتابعوا منه المستوى. الكتاب مش مبني على منهج مدرسة معينة.
+      مناسب لطالب خلص A1: من 20 لـ 30 دقيقة في القعدة، وامتحان قصير بعد كل وحدة، وحصة كل أسبوع مع Prof. Marco. الكتاب مش مبني على منهج مدرسة معينة.
       يبقى غلط لو بعتلك صفحتين تشوفوهم؟
     REASON_OTHER: |-
-      الكتاب ماشي من مكان ما A1 بيخلص: 4 مراحل و12 وحدة، وبعد كل وحدة امتحان قصير يوريك وصلت لفين.
+      كتاب A2 ماشي من مكان ما A1 بيخلص: 4 مراحل و12 وحدة، وبعد كل وحدة امتحان قصير، ومعاه 4 حصص مع Prof. Marco.
       يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
   samples_caption: |-
     دول صفحتين من الكتاب.
@@ -132,10 +152,11 @@ templates:
     الدفع بـ{method_1}. أبعتلك البيانات دلوقتي؟
   payment_steps: |-
     تمام. حوّل {price} جنيه على {method}: {details}
-    وبعد التحويل ابعت صورة التحويل هنا، والكتاب يوصلك على واتساب خلال {delivery}.
+    وبعد التحويل ابعت هنا صورة التحويل واسم حضرتك ورقم الواتساب، والكتاب ومواعيد الحصص يوصلوك على واتساب خلال {delivery}.
+    هتحوّل إمتى تقريباً؟
   screenshot_received: |-
-    شكراً، وصلت صورة التحويل. هنراجعها ونبعتلك الكتاب على واتساب.
-    ابعتلي رقم الواتساب اللي يوصل عليه الكتاب.
+    شكراً، وصلت صورة التحويل. هنراجعها ونبعتلك الكتاب ومواعيد الحصص على واتساب.
+    ابعتلي اسم حضرتك ورقم الواتساب اللي يوصل عليه الكتاب.
   ask_screenshot: |-
     تمام. ابعت صورة التحويل هنا عشان نراجعها ونبعتلك الكتاب على واتساب.
   payment_issue_open: |-

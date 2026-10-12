@@ -145,11 +145,20 @@ class Business:
             "hours_end": self.hours.get("end", "22:00"),
         }
 
+    def extra_prices(self) -> dict[str, str]:
+        """Other amounts the bot may say (bundle, printed copy, private class...), from business.yaml."""
+        out: dict[str, str] = {}
+        for key, value in (self.raw.get("extra_prices") or {}).items():
+            price = _fmt_price(value)
+            if price and str(key) not in ("a1", "a2"):
+                out[str(key)] = price
+        return out
+
     def allowed_prices(self) -> set[str]:
-        return {p for p in (self.a2_price, self.a1_price) if p}
+        return {p for p in (self.a2_price, self.a1_price) if p} | set(self.extra_prices().values())
 
     def product_prices(self) -> dict[str, str | None]:
-        return {"a2": self.a2_price, "a1": self.a1_price}
+        return {"a2": self.a2_price, "a1": self.a1_price, **self.extra_prices()}
 
     @property
     def a1_has_audio(self) -> bool:

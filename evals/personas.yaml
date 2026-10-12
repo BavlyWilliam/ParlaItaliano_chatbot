@@ -103,10 +103,11 @@ personas:
       Buys once he understands it supports grammar and vocabulary only.
 
   - id: d9_wants_teacher
-    expect: exit
+    expect: buy
     first: "عايز أعرف سعر كتاب A2 – C2"
     who: >-
-      Wants live classes with a teacher, not self-study. Will not buy a book.
+      Wants live classes with a teacher, not self-study. Buys once he hears the book comes with 4 weekly online
+      sessions with Prof. Marco.
 
   - id: d11_angry
     expect: buy
