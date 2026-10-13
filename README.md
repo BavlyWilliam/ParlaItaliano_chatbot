@@ -31,6 +31,7 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 - [Training the bot](#training-the-bot)
 - [Going live](#going-live)
 - [Admin page, alerts and the kill switch](#admin-page-alerts-and-the-kill-switch)
+- [Meta Business Suite setup](docs/BUSINESS_SUITE_PLAYBOOK.md)
 - [Models, limits and cost](#models-limits-and-cost)
 - [Safety rules](#safety-rules)
 - [Privacy](#privacy)
@@ -265,7 +266,8 @@ See [docs/TRAINING.md](docs/TRAINING.md) for the full loop. In short:
 
 ## Going live
 
-The click-by-click is in [docs/META_SETUP.md](docs/META_SETUP.md); hosting options are in
+The click-by-click is in [docs/META_SETUP.md](docs/META_SETUP.md), and the inbox ownership, labels, and saved
+replies are in [docs/BUSINESS_SUITE_PLAYBOOK.md](docs/BUSINESS_SUITE_PLAYBOOK.md). Hosting options are in
 [docs/HOSTING.md](docs/HOSTING.md). The short version:
 
 1. Fill `business.yaml` and run the role-play tests with your real model.
@@ -374,8 +376,8 @@ python -m scripts.run_evals --only d2_haggler
 - **The AI's quality has to be checked with your model and key.** The offline tests prove the rules and the
   plumbing, not the tone of every AI reply. Run the role-plays and read the report before going live.
 - **Paid is marked by a person.** The bot can see a screenshot, not a bank transfer.
-- Business Suite labels through the API are optional because Meta does not document whether API labels show
-  in the inbox. Test with `INBOX_LABELS=true` once.
+- Business Suite labels through the API are optional. Test with `INBOX_LABELS=true` once; when enabled,
+  `Needs human` marks hand-offs, payment reviews, and unanswered chats for Inbox triage.
 
 ## Project layout
 
@@ -391,3 +393,4 @@ parla-sales-bot/
 ├── .env.example
 └── requirements.txt
 ```
+
