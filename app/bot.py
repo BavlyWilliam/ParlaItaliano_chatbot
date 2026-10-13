@@ -212,6 +212,7 @@ class Bot:
             return
         if (conv.get("paused_until") or 0) > now or conv.get("stage") in SILENT_STAGES:
             if signal:  # a person owns this chat, but money talk can't wait for the unanswered-chat timer
+                await self._label(psid, "Needs human")
                 await self.notifier.alert(f"PAYMENT: {self._lead(psid)} wrote about a payment while a person owns "
                                           f"the chat. Answer from the inbox.")
             return
@@ -301,6 +302,7 @@ class Bot:
             await self._say(psid, self.biz.text("screenshot_received"))
             self.store.update(psid, stage="payment_claimed", screenshot_at=time.time(), person_owns=1,
                               paused_until=time.time() + self.s.human_pause_hours * 3600)
+            await self._label(psid, "Needs human")
             method = self.biz.method(int(conv.get("pay_method") or 1)).name
             await self.notifier.alert(f"PAYMENT: screenshot from {self._lead(psid)} ({method}). "
                                       f"Check the transfer, send the PDF, and mark it paid.")
@@ -312,6 +314,7 @@ class Bot:
         if signal == "paid_claim" and conv.get("payment_sent_at"):
             await self._say(psid, self.biz.text("ask_screenshot"))
             self.store.update(psid, person_owns=1)  # no more "reminder to pay" follow-ups
+            await self._label(psid, "Needs human")
             method = self.biz.method(int(conv.get("pay_method") or 1)).name
             await self.notifier.alert(f"PAYMENT: {self._lead(psid)} says they paid by {method}; no screenshot yet.")
             return
@@ -370,6 +373,7 @@ class Bot:
             text = next((h["text"] for h in reversed(history) if h["role"] == "customer"), "")
             await self._payment_steps_for(psid, conv, text)
         elif decision.action == "notify_human":
+            await self._label(psid, "Needs human")
             await self.notifier.alert(f"{self._lead(psid)}: {decision.note or 'needs attention'}")
 
     async def _payment_steps_for(self, psid: str, conv: dict, text: str) -> None:
@@ -393,6 +397,7 @@ class Bot:
             await self._say(psid, self.biz.text(open_key if self.within_hours() else closed_key))
         self.store.update(psid, paused_until=time.time() + self.s.human_pause_hours * 3600, person_owns=1)
         self.store.event(psid, "handoff", {"why": why})
+        await self._label(psid, "Needs human")
         await self.notifier.alert(f"{self._lead(psid)} needs a person: {why}")
 
     # ------------------------------------------------------------------ timers
@@ -426,6 +431,7 @@ class Bot:
         if since_customer > 48 * 3600:
             if done < 3:
                 self.store.update(psid, followups_sent=3)
+                await self._label(psid, "Needs human")
                 await self.notifier.alert(f"{self._lead(psid)} has been quiet 2 days. "
                                           f"If it's worth it, send one last message by hand from the inbox.")
             return 0
@@ -468,6 +474,7 @@ class Bot:
             last_text = self.store.last_customer_text(conv["psid"])
             if intents.is_courtesy(last_text):
                 continue  # "شكرا" needs no answer
+            await self._label(conv["psid"], "Needs human")
             minutes = int((now - conv["last_customer_at"]) / 60)
             await self.notifier.alert(f"{self._lead(conv['psid'])} has waited {minutes} min with no reply. "
                                       f"Answer from the inbox.")
@@ -484,6 +491,7 @@ class Bot:
             # A blank in business.yaml must never reach a customer as "[السعر]".
             log.error("held back a message with a blank placeholder: %s", text[:80])
             self.store.update(psid, paused_until=time.time() + self.s.human_pause_hours * 3600, person_owns=1)
+            await self._label(psid, "Needs human")
             await self.notifier.alert(f"{self._lead(psid)} needs a person: a message had a blank from business.yaml "
                                       f"and was not sent. Fill business.yaml.")
             return False
@@ -537,3 +545,4 @@ class Bot:
     def _looks_like_opener(text: str) -> bool:
         t = normalize_text(text)
         return len(t) <= 20 or any(h in t for h in OPENER_HINTS)
+
