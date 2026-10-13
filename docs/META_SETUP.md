@@ -3,6 +3,9 @@
 Time: 45 to 90 minutes the first time, plus Meta's App Review if your app turns out to need it (step 6).
 Meta renames menu items often; if a label below doesn't match exactly, look for the closest one.
 
+For the day-to-day Inbox setup, label meanings, and human handoff routine, see
+[BUSINESS_SUITE_PLAYBOOK.md](BUSINESS_SUITE_PLAYBOOK.md).
+
 ## Before you start
 
 - You are an admin of the Page and of the Business portfolio that owns it.
@@ -79,8 +82,9 @@ Test it instead of guessing:
 4. If it doesn't, request **Advanced Access for `pages_messaging`** in App Review. Meta will want Business
    Verification and a screen recording of the bot. This can take days or weeks.
 
-If it isn't approved before the test starts on 10 October, run the test by hand with the closing script and
-the Business Suite labels, and switch the bot on when the review passes.
+If it isn't approved before the pilot starts, handle new chats by hand with the saved replies and labels in
+[BUSINESS_SUITE_PLAYBOOK.md](BUSINESS_SUITE_PLAYBOOK.md), then switch the bot on after access is approved and
+the no-role test succeeds.
 
 ## 7. Go live
 
@@ -102,8 +106,10 @@ get paused right after Meta's ad greeting (the 15-second rule should prevent it)
 
 ## 9. Optional extras
 
-- **Inbox labels.** Set `INBOX_LABELS=true`, restart, and send a test message. If the C1 to C5, Qualified and
-  Price sent labels appear in Business Suite, keep it on. If they don't, set it back to `false`.
+- **Inbox labels.** Start with `INBOX_LABELS=false`. After a staff-only test, set it to `true` and restart.
+  Confirm C1–C5, Qualified, Price sent, Needs human, Paid, and Not qualified appear in Business Suite; if the
+  labels do not appear, set it back to `false`. See [BUSINESS_SUITE_PLAYBOOK.md](BUSINESS_SUITE_PLAYBOOK.md)
+  for what each label means and when to clear Needs human.
 - **Comments.** Subscribe to `feed`, make sure the token has `pages_read_user_content` and
   `pages_manage_engagement`, then set `COMMENTS_ENABLED=true` and list the ad posts in `COMMENT_POST_IDS`.
   Meta allows one private reply per comment, within 7 days of the comment. The conversation continues only if
@@ -127,4 +133,6 @@ get paused right after Meta's ad greeting (the 15-second rule should prevent it)
 - Custom labels API: https://developers.facebook.com/docs/messenger-platform/identity/custom-labels/
 - Graph API versions (v26.0, released 29 July 2026): https://developers.facebook.com/docs/graph-api/changelog/versions/
 
-Checked on 3 October 2026.
+Business Suite navigation checked on 13 October 2026. Meta may rename settings; confirm current app access
+and permission requirements in the developer dashboard before launch.
+
