@@ -92,8 +92,12 @@ units:
 # Sample pages the bot sends: 2 or 3 images per product, as public https URLs or local file paths
 # (local files are uploaded to Meta once and reused). Without them, "send pages" hands the chat to a person.
 sample_pages:
-  a2: []
-  a1: []
+  a2:
+    - "knowledge/Pages/a2/A2 Cover Screenshot 1 .png"
+    - "knowledge/Pages/a2/A2 Page Screenshot content. png.png"
+  a1:
+    - "knowledge/Pages/a1/A1 Cover Screensshot1 .png"
+    - "knowledge/Pages/a1/A1 Page Screenshot 1 .png"
 
 quick_replies:
   level:
