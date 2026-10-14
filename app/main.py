@@ -10,10 +10,12 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, Form, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
 from .bot import Bot
@@ -263,6 +265,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         conv = pb.store.get(msg.chat) or {}
         return {
             "messages": [{"kind": m.kind, "text": m.text,
+                          "image_url": (m.text if m.text.startswith(("http://", "https://"))
+                                        else "/playground/image?source=" + quote(m.text)) if m.kind == "image" else None,
                           "buttons": [{"title": t, "payload": p} for t, p in m.quick_replies]}
                          for m in pb.messenger.sent[sent_before:]],
             "ai": [{"provider": a.get("provider"), "action": a.get("action"), "blocked": a.get("blocked"),
@@ -271,6 +275,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "state": {k: conv.get(k) for k in ("stage", "cell", "level", "reason", "product", "qualified")},
             "person_owns_chat": (conv.get("paused_until") or 0) > time.time(),
         }
+
+    @app.get("/playground/image")
+    async def playground_image(request: Request, source: str = Query(...)):
+        """Serve only configured local sample pages to the authenticated playground."""
+        _admin(request)
+        configured = [str(p) for product in ("a2", "a1") for p in _playground_bot().biz.sample_pages(product)]
+        if source not in configured or source.startswith(("http://", "https://")):
+            raise HTTPException(status_code=404, detail="Sample page not found")
+        path = Path(source)
+        if not path.is_absolute():
+            path = Path(__file__).resolve().parent.parent / path
+        path = path.resolve()
+        if not path.is_file() or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+            raise HTTPException(status_code=404, detail="Sample page not found")
+        return FileResponse(path)
 
     @app.post("/playground/reload")
     async def playground_reload(request: Request):
@@ -405,6 +424,7 @@ header{padding:10px 16px;background:#fff;border-bottom:1px solid #ddd;display:fl
 .msg{max-width:80%;padding:8px 12px;border-radius:14px;white-space:pre-wrap;unicode-bidi:plaintext}
 .me{align-self:flex-start;background:#0b84ff;color:#fff}.bot{align-self:flex-end;background:#fff;border:1px solid #ddd}
 .img{align-self:flex-end;background:#e8f0ff;border:1px dashed #7aa7ff;color:#335}
+.img img{display:block;max-width:min(320px,75vw);max-height:520px;object-fit:contain;border-radius:8px;margin-top:6px}
 .note{align-self:center;font-size:12px;color:#666;text-align:center}.alert{color:#b00020}
 .chips{align-self:flex-end;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .chips button{border:1px solid #0b84ff;color:#0b84ff;background:#fff;border-radius:16px;padding:4px 12px;cursor:pointer}
@@ -445,7 +465,8 @@ async function send(text, payload=null, attachment=null){
   if(!r.ok){add('note alert','Error '+r.status);return}
   const j=await r.json();
   for(const m of j.messages){
-    if(m.kind==='image'){add('msg img','[sample page] '+m.text);continue}
+    if(m.kind==='image'){const d=add('msg img','[sample page]');const img=document.createElement('img');
+      img.alt='Sample book page';img.src=m.image_url;img.onerror=()=>{img.remove();d.append(' (image unavailable)')};d.appendChild(img);continue}
     add('msg bot',m.text);
     if(m.buttons.length){const c=document.createElement('div');c.className='chips';
       for(const b of m.buttons){const btn=document.createElement('button');btn.textContent=b.title;
