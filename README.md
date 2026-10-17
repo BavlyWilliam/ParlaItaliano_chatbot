@@ -4,14 +4,15 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-webhook-009688?logo=fastapi&logoColor=white)
 ![Messenger](https://img.shields.io/badge/Meta-Messenger%20Platform-0866FF?logo=messenger&logoColor=white)
 ![Models](https://img.shields.io/badge/AI-Gemini%20%7C%20Groq%20%7C%20Ollama-8E75B2)
-![Tests](https://img.shields.io/badge/tests-110%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-144-2ea44f)
 ![Status](https://img.shields.io/badge/status-dry%20run%20until%20approved-orange)
 
 A Facebook Messenger sales assistant for the **Parla Italiano A2 (Egyptian Edition)** book. It answers the
 price question at once, qualifies the buyer in two taps, matches the book to their reason, sends sample pages,
 closes with a payment choice, and hands the chat to a person the moment money or trust is on the line.
 
-It was built from an audit of the Page's real chats. The fixes for what went wrong there are in the design:
+It was built from an audit of the Page's real chats, and retuned on 17 Oct 2026 from a review of all 37 chats of
+11–17 October ([docs/CHAT_REVIEW_2026-10-17.md](docs/CHAT_REVIEW_2026-10-17.md)). The fixes for what went wrong there are in the design:
 no price dumps without a question, no silent leads, no "permission" closes, no answering school-admission
 questions, and no 13-day gaps after a buyer says "I'll pay".
 
@@ -42,6 +43,14 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 
 **Selling**
 - Price card in the first reply (the ad asks for the price, so it gets answered), then one qualifying question.
+- Meta's suggested questions («كم سعر الدورة التدريبية؟», «ما هي الكتب…», «…كل يوم؟») are answered by code with
+  no AI call. Two taps in a row get one card; "every day" adds the private-class line.
+- Beginner first: «هبدأ من الصفر» is the first button (8 of the 10 leads who said their level or named a book were beginners).
+  «درست شوية» gets the free level test link; «كورس في السنتر» gets the centre's place and price, then the
+  student's name, age and WhatsApp go to a person with an alert.
+- «الكتابين» / «الاتنين» switch the chat to the bundle, and the payment message quotes its price.
+- A promise with a time ("tomorrow morning") is confirmed, nothing is sent before it, and at that time the
+  customer gets the amount and the number. A day past Meta's 24-hour window alerts a person instead.
 - Two-tap qualification with quick-reply buttons: level (finished A1 / studying A1 / beginner) and reason
   (work, study, travel, school, other). Beginners are routed honestly to A1.
 - A match line per reason, tied to real units of the book, then a no-oriented offer of two sample pages.
@@ -157,11 +166,12 @@ free-text replies, inside a prompt that holds only verified facts, and every rep
 | `app/config.py` | Settings from `.env`, provider defaults, live-mode readiness checks |
 | `knowledge/business.yaml` | Prices, payment methods, hours, verified facts, unit list, sample pages, buttons, fixed message texts |
 | `knowledge/playbook.md` | How the AI sells: style, order of a sale, moves, when to walk away, when to hand over, what never to say |
-| `knowledge/examples.yaml` | 16 worked role-plays, from the sales playbook, that the AI sees as examples |
-| `evals/personas.yaml` | 17 simulated customers for role-play tests (7 buyers, 10 difficult) |
+| `knowledge/examples.yaml` | 23 worked role-plays the AI sees as examples, 6 of them better versions of real chats that stalled |
+| `evals/personas.yaml` | 23 simulated customers for role-play tests, 6 of them from the real chats of 11–17 Oct |
 | `scripts/chat_cli.py` | Chat with the bot in a terminal |
 | `scripts/run_evals.py` | Run the simulated customers against the bot and write `evals/report.md` |
-| `tests/` | 110 tests: flow, payment phrasings, guardrail phrasings, echoes, comments, labels, follow-ups, router, webhook, admin, playground, review regressions |
+| `tests/` | 144 tests (one skips where the sample images are absent): flow, payment phrasings, guardrail phrasings, echoes, comments, labels, follow-ups, router, webhook, admin, playground, review regressions, and the 17 Oct chat review |
+| `docs/CHAT_REVIEW_2026-10-17.md` | What the week's chats showed, and the change each finding led to |
 
 ## Data model
 
@@ -177,8 +187,9 @@ deleted after `RETENTION_DAYS`.
 | `cell` | `C1`..`C5`, read from the ad's pre-filled question |
 | `stage` | see the stages below |
 | `level` | `finished_a1`, `studying_a1`, `beginner` |
+| `promise_at` / `promise_said` | when the customer said they'd pay, and their words; the bot reminds them then |
 | `reason` | `work`, `study`, `travel`, `school`, `class`, `busy`, `other` |
-| `product` | `a2` or `a1` |
+| `product` | `a1`, `a2`, `bundle` (both books) or `print` (printed copy: a person confirms shipping) |
 | `qualified` | 1 once level and reason are known |
 | `samples_sent` | 1 once pages were sent |
 | `payment_sent_at` | when the payment details were sent |
@@ -222,7 +233,7 @@ python -m venv .venv
 # Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env            # Windows: copy .env.example .env
-python -m pytest -q             # 110 tests, about 5 seconds, no internet needed
+python -m pytest -q             # 144 tests, about 10 seconds, no internet needed
 ```
 
 Try it without any API key, with a canned stand-in for the AI:
@@ -359,7 +370,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 ## Tests
 
 ```bash
-python -m pytest -q                      # 110 offline tests
+python -m pytest -q                      # 144 offline tests
 python -m scripts.run_evals --mock       # plumbing check with a scripted customer
 python -m scripts.run_evals              # 17 role-plays with your real model (about 150-400 calls)
 python -m scripts.run_evals --only d2_haggler
