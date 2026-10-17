@@ -31,6 +31,8 @@ CELL_RE = re.compile(r"\bA2\s*[–—-]\s*C\s?([1-5])\b", re.IGNORECASE)
 OPENER_HINTS = ("سعر", "بكام", "كام", "price", "تفاصيل", "a2", "parla", "عايز اعرف", "معلومات")  # normalized
 
 LEVEL_PAYLOADS = {"LEVEL_DONE": "finished_a1", "LEVEL_STUDYING": "studying_a1", "LEVEL_BEGINNER": "beginner"}
+ICEBREAKER_WINDOW = 180  # seconds: a second suggested question this soon after the card is already answered
+PAYING_STAGES = {"awaiting_payment", "payment_claimed", "paid"}
 REASON_PAYLOADS = {
     "REASON_WORK": "work",
     "REASON_STUDY": "study",
@@ -228,15 +230,99 @@ class Bot:
         if signal:
             await self._on_payment_signal(psid, conv, signal)
             return
-        if conv.get("stage") == "new" and self._looks_like_opener(text):
-            await self._first_reply(psid)
+        if text and await self._route_text(psid, conv, text):
             return
         await self._ask_brain(psid)
 
+    async def _route_text(self, psid: str, conv: dict, text: str) -> bool:
+        """Fixed answers for what the week of 11-17 Oct showed people ask most. True if it answered."""
+        stage = conv.get("stage") or "new"
+        if conv.get("payment_sent_at") and not conv.get("screenshot_at"):
+            promise = intents.promise_to_pay(text, asked_when=stage == "awaiting_payment" and not conv.get("promise_at"))
+            if promise:
+                await self._on_promise(psid, conv, text, promise["when"])
+                return True
+        if stage == "offline_lead" and intents.has_phone(text):
+            await self._on_offline_details(psid)
+            return True
+        if self.store.kv_get(f"test_sent:{psid}") and intents.finished_test(text):
+            self.store.kv_delete(f"test_sent:{psid}")
+            await self._say(psid, self.biz.text("test_done"))
+            await self._handoff(psid, "TEST: says they finished the level test. Check the Form result and tell "
+                                      "them A1 or A2", say=False)
+            return True
+        if intents.wants_bundle(text) and stage not in PAYING_STAGES and conv.get("product") != "bundle":
+            self.store.update(psid, product="bundle")  # the AI answers; the code will quote the bundle price
+        topics = intents.opener_topics(text)
+        if "offline" in topics and stage not in PAYING_STAGES | {"offline_lead"}:
+            await self._offline_card(psid)
+            return True
+        if "test" in topics and stage in {"new", "qualifying_level", "qualifying_reason", "matching"} \
+                and not topics & {"price"}:
+            await self._send_test(psid)
+            return True
+        if stage == "new" and (topics or self._looks_like_opener(text)):
+            await self._first_reply(psid, daily="daily" in topics)
+            return True
+        card_at = float(self.store.kv_get(f"card_at:{psid}") or 0)
+        if intents.is_icebreaker(text) and time.time() - card_at < ICEBREAKER_WINDOW:
+            # A second suggested question right after the card: it's already answered. Add only what's missing.
+            if "daily" in topics and not self.store.kv_get(f"daily_sent:{psid}"):
+                await self._say(psid, self.biz.text("daily_line"))
+                self.store.kv_set(f"daily_sent:{psid}", "1")
+            self.store.event(psid, "icebreaker_already_answered", {"topics": sorted(topics)})
+            return True
+        return False
+
     # ------------------------------------------------------------------ fixed steps
-    async def _first_reply(self, psid: str) -> None:
-        await self._say(psid, self.biz.text("first_reply"), self.biz.quick_replies("level"))
+    async def _first_reply(self, psid: str, daily: bool = False) -> None:
+        text = self.biz.text("first_reply")
+        if daily:  # «هل يمكنني الحصول على دروس إيطالي أونلاين كل يوم؟»: answer it in the same card
+            head, _, question = text.rpartition("\n")
+            text = f"{head}\n{self.biz.text('daily_line')}\n{question}" if head else text
+            self.store.kv_set(f"daily_sent:{psid}", "1")
+        await self._say(psid, text, self.biz.quick_replies("level"))
+        self.store.kv_set(f"card_at:{psid}", f"{time.time()}")
         self.store.update(psid, stage="qualifying_level", product="a2")
+
+    async def _offline_card(self, psid: str) -> None:
+        await self._say(psid, self.biz.text("offline_card"))
+        self.store.update(psid, stage="offline_lead")
+        await self._label(psid, "Offline")
+
+    async def _on_offline_details(self, psid: str) -> None:
+        key = "offline_got_details" if self.within_hours() else "offline_got_details_closed"
+        await self._say(psid, self.biz.text(key))
+        await self._handoff(psid, "OFFLINE: the student's name, age and WhatsApp number came in. "
+                                  "Send the centre schedule on WhatsApp", say=False)
+
+    async def _send_test(self, psid: str) -> None:
+        if not self.biz.placement_test_url:
+            await self._handoff(psid, "wants the free level test; links.placement_test_url is empty. Send the link")
+            return
+        await self._say(psid, self.biz.text("test_link"))
+        self.store.kv_set(f"test_sent:{psid}", f"{time.time()}")
+        if ((self.store.get(psid) or {}).get("stage") or "new") == "new":
+            self.store.update(psid, stage="qualifying_level")
+        self.store.event(psid, "test_link_sent", {})
+
+    async def _on_promise(self, psid: str, conv: dict, text: str, when: set[str]) -> None:
+        """They chose a time to pay. Confirm it and remind them then, with the amount and the details."""
+        now = time.time()
+        at, said = intents.promise_time(when, datetime.fromtimestamp(now, self.tz))
+        last_c = conv.get("last_customer_at") or now
+        if at is None or at.timestamp() - last_c > 23 * 3600:
+            # Past Meta's 24-hour window: only a person can write then (from the inbox, up to 7 days).
+            await self._say(psid, self.biz.text("ask_screenshot"))
+            self.store.update(psid, promise_said=text[:80], note=f"promised to pay: {text[:80]}")
+            await self.notifier.alert(f"PROMISE: {self._lead(psid)} said they'll pay \"{text[:60]}\". That is past the "
+                                      f"24-hour window: follow up by hand from the inbox on that day.")
+            return
+        await self._say(psid, self.biz.text("promise_ack", when=said))
+        self.store.update(psid, promise_at=at.timestamp(), promise_said=text[:80],
+                          note=f"promised to pay {said}")
+        self.store.event(psid, "promise", {"when": sorted(when), "at": at.strftime("%a %H:%M")})
+        await self._label(psid, "Promised")
 
     async def _on_payload(self, psid: str, conv: dict, payload: str) -> None:
         if payload in LEVEL_PAYLOADS:
@@ -252,6 +338,12 @@ class Bot:
             self.store.update(psid, reason=REASON_PAYLOADS[payload], stage="matching", qualified=1, product="a2")
             await self._label(psid, "Qualified")
             await self._say(psid, self.biz.text(f"match.{payload}"), self.biz.quick_replies("samples_a2"))
+        elif payload == "LEVEL_UNSURE":
+            await self._send_test(psid)
+        elif payload == "OFFLINE":
+            await self._offline_card(psid)
+        elif payload == "SEND_TEST":
+            await self._send_test(psid)
         elif payload in {"SAMPLES_A2", "SAMPLES_A1"}:
             await self._send_samples(psid, "a1" if payload.endswith("A1") else "a2")
         elif payload.startswith("PAY_") and payload[4:].isdigit():
@@ -264,7 +356,7 @@ class Bot:
             await self._ask_brain(psid)
 
     async def _send_samples(self, psid: str, product: str) -> None:
-        pages = self.biz.sample_pages(product)
+        pages = self.biz.sample_pages("a1" if product in {"a1", "bundle"} else "a2")
         self.store.update(psid, stage="closing", product=product)
         if not pages:
             await self._handoff(psid, f"wants {product.upper()} sample pages; none are configured. Send them by hand",
@@ -296,6 +388,8 @@ class Bot:
     async def _on_attachments(self, psid: str, conv: dict, kinds: set[str]) -> None:
         if "audio" in kinds:
             await self._say(psid, self.biz.text("voice_note"))
+            # Voice notes waited 3.5 hours on 15 Oct. The bot can't hear them, so a person must, soon.
+            await self.notifier.alert(f"VOICE: {self._lead(psid)} sent a voice note. Listen and answer from the inbox.")
             return
         if kinds & {"image", "file"} and conv.get("payment_sent_at"):
             await self._say(psid, self.biz.text("screenshot_received"))
@@ -374,6 +468,10 @@ class Bot:
 
     async def _payment_steps_for(self, psid: str, conv: dict, text: str) -> None:
         """The AI says they want to pay. Send the details of the method they named, or ask which one."""
+        if (self.store.get(psid) or conv).get("product") == "print":
+            await self._handoff(psid, "wants the printed copy (500 + shipping). Confirm the shipping fee and the "
+                                      "address, then send the payment details")
+            return
         names = [m.name for m in self.biz.methods]
         choice, refused = intents.chosen_method(text, names)
         stored = int(conv.get("pay_method") or 0)
@@ -412,6 +510,8 @@ class Bot:
 
     async def _followup_one(self, conv: dict, now: float) -> int:
         psid = conv["psid"]
+        if conv.get("promise_at"):
+            return await self._promise_due(conv, now)
         if conv.get("person_owns") or (conv.get("paused_until") or 0) > now:
             return 0
         if conv.get("stage") in {"new"} | SILENT_STAGES:
@@ -441,6 +541,25 @@ class Bot:
             await self._say(psid, self.biz.text("followup_2"), messaging_type="UPDATE")
             return 1
         return 0
+
+    async def _promise_due(self, conv: dict, now: float) -> int:
+        """Nothing before the time they chose; at that time, the amount and the details, once."""
+        psid = conv["psid"]
+        if now < conv["promise_at"]:
+            return 0  # no "reminder to pay" before the time they picked
+        self.store.update(psid, promise_at=None)
+        last_c = conv.get("last_customer_at") or 0
+        if conv.get("screenshot_at") or conv.get("stage") in SILENT_STAGES:
+            return 0
+        owned = conv.get("person_owns") or (conv.get("paused_until") or 0) > now
+        if owned or now - last_c > 23.5 * 3600 or self.store.kv_get("paused") == "1":
+            await self.notifier.alert(f"PROMISE: {self._lead(psid)} said they'd pay {conv.get('promise_said') or ''} "
+                                      f"and no screenshot came. Follow up by hand from the inbox.")
+            return 0
+        text = self.biz.payment_text("promise_reminder", conv.get("product"), int(conv.get("pay_method") or 1))
+        await self._say(psid, text, messaging_type="UPDATE")
+        self.store.update(psid, followups_sent=max(1, conv.get("followups_sent") or 0))
+        return 1
 
     def _followup_1(self, conv: dict) -> tuple[str, list[tuple[str, str]]]:
         if conv.get("payment_sent_at"):

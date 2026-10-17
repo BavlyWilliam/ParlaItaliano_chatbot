@@ -1,5 +1,27 @@
 # Connect the bot to the Facebook Page
 
+## Where you are (17 Oct 2026)
+
+The app **Parla Italiano Messenger Bot** exists and is **Unpublished**. On its dashboard, "Customize the Engage
+with customers on Messenger use case" and "Review and complete testing requirements" are ticked. Next, in order:
+
+| # | Step | Where | Done when |
+| --- | --- | --- | --- |
+| 1 | Run the bot at a public https address | Your PC + ngrok ([HOSTING.md](HOSTING.md), option A) | `https://<address>/health` shows `"ok": true` |
+| 2 | Copy App ID and App secret into `.env` | App settings → Basic | `META_APP_ID`, `META_APP_SECRET` filled |
+| 3 | Connect the Page, generate the token | Use cases → Messenger → Customize → Messenger API Setup → Generate access tokens → Connect | `META_PAGE_ACCESS_TOKEN` and `META_PAGE_ID` filled; token has `pages_messaging` (Access Token Debugger) |
+| 4 | Webhook | same page → Configure webhooks: `https://<address>/webhook` + `META_VERIFY_TOKEN` | "Verify and save" succeeds |
+| 5 | Page subscriptions | Generate access tokens → Add Subscriptions | `messages`, `messaging_postbacks`, `message_echoes`, `messaging_referrals` ticked |
+| 6 | Dry run from your own account | Messenger, `LIVE_MODE=false` | The reply prints in the terminal and the chat shows on `/admin` |
+| 7 | App settings for publishing | App settings → Basic | App icon (512–1024 px), category, privacy policy URL, data deletion URL |
+| 8 | Publish | Publish (left menu) | Status shows Published |
+| 9 | No-role test | A friend with no role on the app or Page messages the Page | The chat shows on `/admin` → go live. Nothing → App Review (step 6 below) |
+| 10 | Turn off Business Suite automations, then `LIVE_MODE=true` | Inbox → Automations | Only the bot answers |
+
+"Facebook Login for Business", "Business and access verification" and "App Review" stay unticked unless step 9
+fails. Meta's use-case guide puts Business Verification under the Tech Provider path (apps that reach other
+businesses' data), which this bot doesn't need for your own Page.
+
 Time: 45 to 90 minutes the first time, plus Meta's App Review if your app turns out to need it (step 6).
 Meta renames menu items often; if a label below doesn't match exactly, look for the closest one.
 

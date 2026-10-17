@@ -138,3 +138,144 @@ def is_courtesy(text: str) -> bool:
     """A short thanks/okay that doesn't need a reply (used to keep unanswered-chat alerts quiet)."""
     words = _words(normalize_text(text))
     return 0 < len(words) <= 5 and all(w in COURTESY_WORDS for w in words)
+
+
+# ---------------------------------------------------------------------------- what an opener asks about
+# Click-to-Messenger ads show Meta's suggested questions, and 23 of 26 ad chats on 11-12 Oct opened with one
+# of them (often two at once). They are answered by code, instantly, never with «استفسار حضرتك بخصوص ايه».
+TOPIC_PATTERNS: dict[str, re.Pattern] = {
+    "price": re.compile(r"سعر|بكام|\bكام\b|تكلفه|تكلف|التمن|تمنه|الفلوس|price|cost|how much"),
+    "books": re.compile(r"الكتب|كتب\b|الكتاب|كتاب|المنهج|book"),
+    "daily": re.compile(r"كل يوم|يومي|يوميا|كل اليوم|daily|every day"),
+    "details": re.compile(r"تفاصيل|معلومات|details|info\b|ممكن اعرف"),
+    "offline": re.compile(r"اوفلاين|اوف لاين|offline|سنتر|السنتر|حضوري|المكان فين|فين المكان|مكانكم|العنوان|"
+                          r"مكانه فين|مكانها فين|شبرا|روض الفرج|المقر"),
+    "test": re.compile(r"اختبار|امتحان تحديد|تحديد (?:ال)?مستوي|level test|placement"),
+}
+
+
+# Meta's suggested questions, word for word as they arrive (seen 11-17 Oct). Only these exact texts count as a
+# "second tap" that the price card already answered; a real follow-up question with the same words gets a reply.
+ICEBREAKERS = (
+    "كم سعر الدورة التدريبية",
+    "ما هي الكتب التي ستستخدم في الدراسة",
+    "هل يمكنني الحصول على دروس إيطالي أونلاين كل يوم",
+    "ما تكلفة الخدمات التي تقدمها",
+    "ممكن تفاصيل أكثر",
+    "هل يمكنني الحصول على مزيد من المعلومات",
+    "مرحبا هل يمكنني الحصول على مزيد من المعلومات حول هذا",
+)
+_PUNCT_RE = re.compile(r"[؟?!.,،]+")
+
+
+def is_icebreaker(text: str) -> bool:
+    t = _PUNCT_RE.sub("", normalize_text(text)).strip()
+    return any(t == _PUNCT_RE.sub("", normalize_text(q)).strip() for q in ICEBREAKERS)
+
+
+ADMISSION_RE = re.compile(r"قبول|دون بوسكو|دون بسكو|don bosco|المعهد|معهد")
+
+
+def opener_topics(text: str) -> set[str]:
+    """Which of the standard questions a message asks: price, books, daily, details, offline, test."""
+    t = normalize_text(text)
+    topics = {name for name, pattern in TOPIC_PATTERNS.items() if pattern.search(t)}
+    if "test" in topics and ADMISSION_RE.search(t):
+        topics.discard("test")  # «اختبار القبول» is the school's entrance exam, not our level test
+    return topics
+
+
+# ---------------------------------------------------------------------------- "both books"
+BUNDLE_RE = re.compile(r"الكتابين|(?<!يوم )(?<!يوم ال)الاتنين|(?<!يوم )الاثنين|الباقه|الكتب الاتنين|"
+                       r"a1 ?(?:و|and|\+) ?a2|both|المستويين")
+
+
+def wants_bundle(text: str) -> bool:
+    """'الكتابين' / 'الاتنين' / 'A1 و A2': they want both books (the 600 bundle), not one."""
+    return bool(BUNDLE_RE.search(normalize_text(text)))
+
+
+# ---------------------------------------------------------------------------- "I'll pay tomorrow morning"
+# A promise to pay later, with or without a time. ابو مينا (13 Oct) wrote «بكرة الصباح ان شاء الله احولك
+# الفلوس ٣٥٠» and got a generic «جاهزين؟» the next afternoon; nobody wrote at the time he chose.
+FUTURE_PAY = re.compile(
+    r"\b(?:ه|ا|هن|ن)?(?:حول|احول|دفع|ادفع|سدد|اسدد)(?:لك|لكم|ليك|ليكم|هالك|هولك|ها|ه)?\b"
+    r"|\bهبعت(?:لك|ليك)? (?:الفلوس|المبلغ|التحويل)|\bهحول|\bهدفع|\bهسدد|\bاحولك|\bادفعلك|\bهبعتلك الفلوس"
+)
+PAST_PAY = re.compile(r"\b(?:حولت|دفعت|سددت|حولتلك|دفعتلك|حولنا|دفعنا)\b")
+WHEN_WORDS = {
+    "tomorrow": re.compile(r"بكره|بكرة|بكرا|tomorrow"),
+    "morning": re.compile(r"الصبح|الصباح|صباحا|بدري|morning"),
+    "noon": re.compile(r"الضهر|الظهر|بعد الضهر|العصر"),
+    "evening": re.compile(r"بالليل|الليله|بليل|المسا|بالمسا|مساء|tonight"),
+    "hour": re.compile(r"(?:كمان|بعد) (?:ساعه|ساعتين|شويه|نص ساعه)"),
+    "today": re.compile(r"النهارده|النهاردة|انهارده|today"),
+    "later": re.compile(r"اول الشهر|اخر الشهر|بعد القبض|لما اقبض|الاسبوع الجاي|الخميس|الجمعه|السبت|الحد|الاتنين|التلات|الاربع"),
+}
+
+
+def promise_to_pay(text: str, asked_when: bool = False) -> dict | None:
+    """{'when': <word set>} when the customer promises to pay later; None otherwise (or if they say they paid).
+    asked_when: the bot's last message asked «هتحوّل إمتى؟», so a bare «بكرة الصبح» is a promise too."""
+    t = normalize_text(text)
+    if PAST_PAY.search(t):
+        return None
+    if not FUTURE_PAY.search(t) and not (asked_when and len(t.split()) <= 8):
+        return None
+    words = {name for name, pattern in WHEN_WORDS.items() if pattern.search(t)}
+    if not words:
+        return None  # "هحول" with no time is answered by the AI (it asks when)
+    return {"when": words}
+
+
+def promise_time(when: set[str], now_local) -> tuple[object | None, str]:
+    """The local datetime to remind at, and how to say it. None = a day we can't reach inside 24 hours."""
+    from datetime import timedelta
+    day = now_local
+    if "later" in when:
+        return None, ""
+    if "hour" in when:
+        at = now_local + timedelta(minutes=75)
+        return at, "كمان ساعة"
+    if "tomorrow" in when:
+        day = now_local + timedelta(days=1)
+        if "evening" in when:
+            return day.replace(hour=19, minute=30, second=0, microsecond=0), "بكرة الساعة 7 ونص بالليل"
+        if "noon" in when:
+            return day.replace(hour=13, minute=30, second=0, microsecond=0), "بكرة الساعة 1 ونص الضهر"
+        return day.replace(hour=11, minute=0, second=0, microsecond=0), "بكرة الساعة 11 الصبح"
+    if "evening" in when:
+        at = now_local.replace(hour=20, minute=30, second=0, microsecond=0)
+        if at <= now_local:
+            at = now_local + timedelta(hours=1)
+        return at, "النهارده الساعة 8 ونص بالليل"
+    if "noon" in when:
+        at = now_local.replace(hour=14, minute=0, second=0, microsecond=0)
+        if at <= now_local:
+            at = now_local + timedelta(hours=1)
+        return at, "النهارده الساعة 2 الضهر"
+    if "morning" in when:
+        at = now_local.replace(hour=11, minute=0, second=0, microsecond=0)
+        if at <= now_local:
+            at = at + timedelta(days=1)
+            return at, "بكرة الساعة 11 الصبح"
+        return at, "النهارده الساعة 11 الصبح"
+    # "today" only
+    at = now_local + timedelta(hours=3)
+    return at, "النهارده بعد 3 ساعات"
+
+
+# ---------------------------------------------------------------------------- contact details (offline leads)
+PHONE_IN_TEXT = re.compile(r"(?:\+?20|0)?1[0125][\s-]?\d{3,4}[\s-]?\d{4}")
+
+
+def has_phone(text: str) -> bool:
+    return bool(PHONE_IN_TEXT.search(normalize_text(text)))
+
+
+# ---------------------------------------------------------------------------- "I finished the test"
+FINISHED_TEST = re.compile(r"^(?:خلاص )?(?:خلصت|خلصته|خلصتها|خلصنا|تم|done|finished)(?: (?:الاختبار|الامتحان|الفورم|ال?test))?$")
+
+
+def finished_test(text: str) -> bool:
+    return bool(FINISHED_TEST.match(_PUNCT_RE.sub("", normalize_text(text)).strip()))

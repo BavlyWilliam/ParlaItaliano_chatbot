@@ -26,6 +26,7 @@ STAGES = (
     "payment_claimed",
     "paid",
     "not_qualified",
+    "offline_lead",      # asked for classes at the centre; waiting for the student's name, age and WhatsApp
     "human",
     "closed",
 )
@@ -50,6 +51,8 @@ CONV_COLUMNS = {
     "last_customer_at": "REAL",
     "last_bot_at": "REAL",
     "followups_sent": "INTEGER DEFAULT 0",
+    "promise_at": "REAL",                # the time the customer said they'd pay; the bot reminds them then
+    "promise_said": "TEXT",              # their words for it, e.g. "بكرة الصبح"
     "note": "TEXT",
     "created_at": "REAL",
     "updated_at": "REAL",
@@ -220,7 +223,8 @@ class Store:
     def export_rows(self) -> list[dict[str, Any]]:
         keep = [
             "source", "cell", "stage", "level", "reason", "product", "qualified", "samples_sent",
-            "payment_sent_at", "pay_method", "screenshot_at", "paid_at", "followups_sent", "created_at", "updated_at",
+            "payment_sent_at", "pay_method", "screenshot_at", "paid_at", "followups_sent", "promise_at",
+            "created_at", "updated_at",
         ]
         with self._lock:
             rows = self._db.execute("SELECT * FROM conversations ORDER BY created_at").fetchall()

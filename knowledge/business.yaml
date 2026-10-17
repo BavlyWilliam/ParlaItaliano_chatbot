@@ -4,12 +4,15 @@
 # Fill every value marked REQUIRED before you set LIVE_MODE=true.
 # The bot refuses to start in live mode while a REQUIRED value is empty.
 #
-# Last updated 12 Oct 2026 from the offers Prof. Marco sent in Messenger on 11-12 Oct and the
-# 11 Oct offer posts. Confirm anything marked CHECK with Marco before going live.
+# Last updated 17 Oct 2026 from the Messenger chats of 11-17 Oct (37 chats) and the decisions of 13 Oct
+# (sessions: groups of up to 8, every Saturday 12:00, 1 hour, on Google Classroom; shipping not included in 500).
+# Confirm anything marked CHECK with Marco before going live.
 #
 # Placeholders you can use inside templates:
 #   {a2_price} {a1_price} {a2_delivery} {method_1} {method_2} {a1_includes} {printed_copy}
 #   {agent_name} {hours_start} {hours_end}
+#   {bundle_price} {private_price} {session_slot} {session_length} {group_max}
+#   {offline_place} {offline_price} {offline_length} {offline_includes} {test_url} {test_minutes}
 # Only these templates also get the chosen payment method:
 #   payment_steps and followup_1_awaiting_payment: {price} {method} {details} {delivery}
 
@@ -19,9 +22,9 @@ agent_name: ""            # optional, e.g. "ماركو". Shown in a few handoff 
 products:
   a2:
     name: "كتاب Parla Italiano A2 – النسخة المصرية"
-    price: 350            # PDF + 4 weekly online sessions with Prof. Marco + WhatsApp support group
+    price: 350            # PDF + 4 weekly online group sessions with Prof. Marco + WhatsApp support group
     delivery: "ساعة"      # "خلال ساعة" after the transfer is checked, 10:00-22:00. CHECK: Marco says "فوراً".
-    printed_copy: "PDF ونسخة مطبوعة و4 حصص بـ 500 جنيه، والتوصيل عليه حسب المنطقة"
+    printed_copy: "PDF ونسخة مطبوعة و4 حصص بـ 500 جنيه + مصاريف الشحن حسب المنطقة، والنسخة بتتطبع عند الطلب"
   a1:
     name: "كتاب Parla Italiano A1"
     price: 350            # same package as A2, for beginners
@@ -30,10 +33,11 @@ products:
 
 # Other prices the bot may say. Any other amount in an AI reply is blocked and the chat goes to a person.
 extra_prices:
-  printed_copy: 500       # PDF + printed copy + 4 sessions (A1 or A2); delivery extra
-  bundle: 600             # A1 + A2 PDFs + 8 sessions
+  printed_copy: 500       # PDF + printed copy + 4 sessions (A1 or A2); shipping extra
+  bundle: 600             # A1 + A2 PDFs + 8 sessions. "الكتابين" in a chat means this (Ashraf N., 12 Oct)
   separately: 700         # A1 + A2 bought one by one (350 + 350): the bundle's "بدل 700"
-  private_class: 80       # one private online class, 1.5 hours
+  private_class: 80       # one extra private online class, 1.5 hours. CHECK: still open (Q3, 13 Oct)
+  offline_class: 80       # one class at the centre (دوران شبرا), 1.5 hours, centre + booklets included
   speaking_test: 150      # placement test with a speaking part with Prof. Marco
   # The speaking test's credit toward a book (50 or 75 EGP) is not decided yet. Add it here and to
   # facts once it is; until then the bot hands that question to a person.
@@ -47,6 +51,27 @@ payment:
     - name: "محفظة"
       details: "رقم 01210766749"
 
+# The weekly group sessions that come with every book (decided 13 Oct).
+sessions:
+  slot: "كل سبت الساعة 12 الضهر"
+  length: "ساعة"
+  group_max: 8
+  platform: "Google Classroom"
+
+# Classes in person at the centre. Five of 35 leads asked where we are or for an offline course (11-17 Oct),
+# and nobody got the place and the price in one message. The bot now answers, then collects the student's
+# name, age and WhatsApp number and hands the chat to a person to send the schedule.
+offline:
+  place: "دوران شبرا – روض الفرج"
+  price: 80
+  length: "ساعة ونص"
+  includes: "السنتر والملازم ومتابعة يومية على واتساب"
+
+links:
+  # Sent only by the code (the AI can never send links). Use the ORGANIC pre-filled link of the Form.
+  placement_test_url: "https://docs.google.com/forms/d/e/1FAIpQLSdoUx6CjX0cjVxNNo1rdZ9m1apOvbijvYPW663fiDumJGPKJA/viewform"
+  placement_test_minutes: 20
+
 hours:
   timezone: "Africa/Cairo"
   start: "10:00"
@@ -55,25 +80,26 @@ hours:
 # Facts the AI may use. Nothing else about the product, prices or sessions.
 facts:
   - "Prof. Marco Ashraf بيدرّس إيطالي من الصفر لحد A2، أونلاين، وكمان بيجهّز الطلاب لدخول دون بوسكو."
-  - "كتاب A1 للي بيبدأ من الصفر. كتاب A2 للي خلص A1."
-  - "كل كتاب نسخة PDF ومعاه 4 حصص أونلاين مع Prof. Marco، حصة كل أسبوع لمدة ساعة ونص، وجروب واتساب للأسئلة. الكتاب الواحد بـ 350 جنيه."
-  - "PDF ونسخة مطبوعة و4 حصص: 500 جنيه، والتوصيل عليه حسب المنطقة."
+  - "كتاب A1 للي بيبدأ من الصفر. كتاب A2 للي خلص A1. معظم اللي بيكلمونا بيبدأوا من الصفر، فبيبدأوا بـA1."
+  - "كل كتاب نسخة PDF ومعاه 4 حصص أونلاين مع Prof. Marco وجروب واتساب للأسئلة. الكتاب الواحد بـ 350 جنيه."
+  - "الحصص الأربعة جماعية في مجموعة صغيرة (8 بحد أقصى)، كل سبت الساعة 12 الضهر، الحصة ساعة، على Google Classroom."
+  - "PDF ونسخة مطبوعة و4 حصص: 500 جنيه + مصاريف الشحن حسب المنطقة. النسخة المطبوعة بتتطبع عند الطلب."
   - "باقة الكتابين A1 وA2 و8 حصص (4 لكل كتاب): 600 جنيه بدل 700 لو اتشروا لوحدهم."
-  - "حصة برايفت أونلاين لوحدها من غير كتاب: 80 جنيه لمدة ساعة ونص."
-  - "الحصص مرة في الأسبوع. لو حد عايز حصص أكتر، متاح لحد 3 مرات في الأسبوع كحصص برايفت."
+  - "حصة برايفت أونلاين زيادة، من غير كتاب: 80 جنيه لمدة ساعة ونص. متاح لحد 3 مرات في الأسبوع."
+  - "فيه حصص أوفلاين في السنتر في دوران شبرا – روض الفرج: الحصة ساعة ونص بـ 80 جنيه، شاملة السنتر والملازم ومتابعة يومية على واتساب. المواعيد بيبعتها حد من الفريق."
   - "كل قاعدة مشروحة بالعامية المصرية، والأمثلة والحوارات بالإيطالي."
   - "كتاب A2 فيه 12 وحدة في 4 مراحل. بعد كل وحدة امتحان قصير، وفي آخر الكتاب اختبار A2 تجريبي."
   - "المذاكرة المقترحة 20 لـ 30 دقيقة في القعدة."
   - "كتاب A1 معاه تسجيلات صوتية بـQR code. تسجيلات كتاب A2 لسه مش جاهزة."
-  - "فيه اختبار تحديد مستوى مكتوب مجاني أونلاين، 30 دقيقة، بيقولك تبدأ بـA1 ولا A2."
+  - "فيه اختبار تحديد مستوى مكتوب مجاني أونلاين، 20 دقيقة، بيقولك تبدأ بـA1 ولا A2. اللينك بيبعته الكود."
   - "اختبار تحديد المستوى مع جزء كلام مع Prof. Marco: 150 جنيه."
   - "الدفع إنستاباي أو محفظة. بعد التحويل بنحتاج صورة التحويل واسم حضرتك ورقم الواتساب."
-  - "الكتاب بيوصل على واتساب بعد ما نتأكد من التحويل، ومعاه مواعيد الحصص."
+  - "الكتاب بيوصل على واتساب بعد ما نتأكد من التحويل، ومعاه لينك الـ Google Classroom ومواعيد الحصص."
   - "إحنا بنوصل لحد مستوى A2 دلوقتي. مفيش كورس B1 أو B2."
   - "الكتب مش شهادة رسمية ولا امتحان رسمي. الشهادات المعتمدة بتيجي من امتحانات رسمية زي CILS وCELI وPLIDA."
   - "الكتب مش مبنية على منهج مدرسة أو معهد معين."
   - "الصفحة مستقلة ومش تابعة لإدارة معهد دون بوسكو، ومش بترد على أسئلة القبول."
-  - "تفاصيل تحضير دون بوسكو وحصص المدارس في السنتر (دوران شبرا) بيقولها حد من الفريق."
+  - "تفاصيل تحضير دون بوسكو بيقولها حد من الفريق."
 
 units:
   1: "La mia vita quotidiana: الروتين اليومي والأفعال الانعكاسية"
@@ -93,17 +119,21 @@ units:
 # (local files are uploaded to Meta once and reused). Without them, "send pages" hands the chat to a person.
 sample_pages:
   a2:
-    - "knowledge/Pages/a2/A2 Cover Screenshot 1.png"
-    - "knowledge/Pages/a2/A2 Page Screenshot content.png"
+    # The paths must match the file names exactly (a missing space made both A2 images fail before 17 Oct).
+    - "knowledge/Pages/a2/A2 Cover Screenshot 1 .png"
+    - "knowledge/Pages/a2/A2 Page Screenshot content. png.png"
   a1:
     - "knowledge/Pages/a1/A1 Cover Screensshot1 .png"
     - "knowledge/Pages/a1/A1 Page Screenshot 1 .png"
 
 quick_replies:
+  # 8 of the 10 people who said their level or named a book on 11-17 Oct were beginners, so that button comes first.
+  # "درست شوية" gets the free level test instead of a guess. LEVEL_STUDYING still works for old buttons.
   level:
+    - ["هبدأ من الصفر", "LEVEL_BEGINNER"]
+    - ["درست شوية", "LEVEL_UNSURE"]
     - ["خلصت A1", "LEVEL_DONE"]
-    - ["بدرس A1 دلوقتي", "LEVEL_STUDYING"]
-    - ["لسه مبتدئ", "LEVEL_BEGINNER"]
+    - ["كورس في السنتر", "OFFLINE"]
   reason:
     - ["شغل", "REASON_WORK"]
     - ["دراسة", "REASON_STUDY"]
@@ -123,12 +153,36 @@ quick_replies:
 templates:
   first_reply: |-
     أهلاً بحضرتك في Parla Italiano مع Prof. Marco.
-    الكتاب (A1 أو A2) نسخة PDF + 4 حصص أونلاين مع Prof. Marco، حصة كل أسبوع، + جروب واتساب للأسئلة: {a2_price} جنيه.
-    عشان أقولك تبدأ بأنهي كتاب: حضرتك خلصت مستوى A1 قبل كده؟
+    الكتاب (A1 للمبتدئين أو A2 للي خلص A1) نسخة PDF + 4 حصص أونلاين مع Prof. Marco ({session_slot}، {session_length}، مجموعة {group_max} بحد أقصى) + جروب واتساب للأسئلة: {a2_price} جنيه.
+    الكتابين مع 8 حصص: {bundle_price} جنيه.
+    عشان أقولك تبدأ منين: حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟
+  # Added to the price card when the first message was Meta's «هل يمكنني الحصول على دروس إيطالي أونلاين كل يوم؟»
+  daily_line: |-
+    ولو عايز أكتر من حصة في الأسبوع، فيه حصص برايفت أونلاين لحد 3 مرات في الأسبوع، الحصة {private_price} جنيه، والجروب بيرد يومياً.
+  offline_card: |-
+    الحصص الأوفلاين في السنتر في {offline_place}: الحصة {offline_length} بـ{offline_price} جنيه، شاملة {offline_includes}.
+    ولو أسهل لحضرتك، فيه كمان الكتاب مع 4 حصص أونلاين بـ{a2_price} جنيه.
+    عشان نبعتلك مواعيد السنتر: ابعتلي اسم الطالب وسنه ورقم الواتساب.
+  offline_got_details: |-
+    تمام، وصلت البيانات. حد من الفريق هيبعتلك مواعيد السنتر على واتساب النهارده.
+  offline_got_details_closed: |-
+    تمام، وصلت البيانات. الفريق هيبعتلك مواعيد السنتر على واتساب أول ما نفتح الساعة {hours_start}.
+  test_link: |-
+    عشان ما نخمنش: اختبار تحديد المستوى مجاني، {test_minutes} دقيقة، أونلاين:
+    {test_url}
+    أول ما تخلصه ابعتلي كلمة "خلصت" هنا، وأقولك تبدأ بـA1 ولا A2.
+  test_done: |-
+    تمام. Prof. Marco هيراجع النتيجة ونقولك تبدأ بـA1 ولا A2.
+  # {when} is filled by the code, e.g. "بكرة الساعة 11 الصبح".
+  promise_ack: |-
+    تمام، اتفقنا. هبعتلك تفكير {when} فيه المبلغ والرقم، ولو حصل أي حاجة قبلها ابعتلي هنا.
+  promise_reminder: |-
+    أهلاً بحضرتك، زي ما اتفقنا: حوّل {price} جنيه على {method}: {details}
+    وابعت صورة التحويل هنا، والكتاب ولينك الحصص يوصلوك على واتساب خلال {delivery}.
   ask_reason: |-
     حلو. وبتتعلم إيطالي عشان إيه؟
   a1_offer: |-
-    يبقى نبدأ صح بكتاب A1: PDF وتسجيلات صوتية و4 حصص مع Prof. Marco وجروب واتساب، بـ{a1_price} جنيه.
+    يبقى نبدأ صح بكتاب A1: PDF وتسجيلات صوتية و4 حصص مع Prof. Marco ({session_slot}) وجروب واتساب، بـ{a1_price} جنيه.
     يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
   match:
     REASON_WORK: |-
@@ -172,7 +226,7 @@ templates:
   not_now: |-
     تمام. فيه حاجة معينة حابب تتأكد منها الأول؟
   voice_note: |-
-    معلش مقدرش أسمع الرسايل الصوتية هنا. ممكن تكتبلي سؤالك؟
+    وصلت الرسالة الصوتية. مقدرش أسمع الصوت هنا، فحد من الفريق هيسمعها ويرد على حضرتك. ولو تحب تكتب سؤالك، أرد عليك على طول.
   image_unknown: |-
     وصلت الصورة. ثانية واحدة، حد من الفريق هيشوفها ويرد على حضرتك.
   handoff_open: |-

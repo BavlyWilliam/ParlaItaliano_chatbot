@@ -17,7 +17,12 @@ PLACEHOLDER = {
     "details": "[بيانات الدفع]",
     "a1_includes": "[اللي بيشمله A1]",
     "method_1": "[طريقة 1]",
+    "bundle_price": "[سعر الباقة]",
+    "test_url": "[لينك الاختبار]",
 }
+
+# Products a chat can end up buying. "bundle" = A1 + A2 with 8 sessions; "print" = PDF + printed copy.
+PRODUCTS = ("a2", "a1", "bundle", "print")
 
 # With one payment method, "بـX ولا {method_2}" becomes "بـX".
 _SECOND_METHOD_RE = re.compile(r"\s*(?:ولا|أو|او)\s*\{method_2\}")
@@ -83,7 +88,15 @@ class Business:
     def a1_price(self) -> str | None:
         return _fmt_price(self.raw["products"]["a1"].get("price"))
 
+    @property
+    def bundle_price(self) -> str | None:
+        return self.extra_prices().get("bundle")
+
     def price_of(self, product: str | None) -> str:
+        if product == "bundle":
+            return self.bundle_price or PLACEHOLDER["bundle_price"]
+        if product == "print" and self.extra_prices().get("printed_copy"):
+            return self.extra_prices()["printed_copy"]
         price = self.a1_price if product == "a1" else self.a2_price
         return price or PLACEHOLDER["a1_price" if product == "a1" else "a2_price"]
 
@@ -130,8 +143,16 @@ class Business:
     def hours(self) -> dict[str, str]:
         return self.raw.get("hours", {"timezone": "Africa/Cairo", "start": "10:00", "end": "22:00"})
 
+    @property
+    def placement_test_url(self) -> str:
+        return str((self.raw.get("links") or {}).get("placement_test_url") or "").strip()
+
     def values(self) -> dict[str, str]:
         products = self.raw["products"]
+        sessions = self.raw.get("sessions") or {}
+        offline = self.raw.get("offline") or {}
+        links = self.raw.get("links") or {}
+        extra = self.extra_prices()
         return {
             "a2_price": self.a2_price or PLACEHOLDER["a2_price"],
             "a1_price": self.a1_price or PLACEHOLDER["a1_price"],
@@ -143,6 +164,17 @@ class Business:
             "agent_name": self.raw.get("agent_name") or "",
             "hours_start": self.hours.get("start", "10:00"),
             "hours_end": self.hours.get("end", "22:00"),
+            "bundle_price": extra.get("bundle") or PLACEHOLDER["bundle_price"],
+            "private_price": extra.get("private_class") or "",
+            "session_slot": str(sessions.get("slot") or "حصة كل أسبوع"),
+            "session_length": str(sessions.get("length") or ""),
+            "group_max": str(sessions.get("group_max") or ""),
+            "offline_place": str(offline.get("place") or ""),
+            "offline_price": _fmt_price(offline.get("price")) or extra.get("offline_class") or "",
+            "offline_length": str(offline.get("length") or ""),
+            "offline_includes": str(offline.get("includes") or ""),
+            "test_url": self.placement_test_url or PLACEHOLDER["test_url"],
+            "test_minutes": str(links.get("placement_test_minutes") or 20),
         }
 
     def extra_prices(self) -> dict[str, str]:
@@ -201,12 +233,18 @@ class Business:
         v = self.values()
         printed = v["printed_copy"] or "مفيش تفاصيل عن نسخة مطبوعة: لو حد سأل، حوّل لشخص من الفريق."
         methods = " أو ".join(m.name for m in self.methods) or v["method_1"]
+        sessions = (f"SESSIONS: {v['session_slot']}، {v['session_length']}، مجموعة {v['group_max']} بحد أقصى.\n"
+                    if v["session_length"] else "")
+        offline = (f"OFFLINE CENTRE: {v['offline_place']}، الحصة {v['offline_length']} بـ{v['offline_price']} جنيه، "
+                   f"شاملة {v['offline_includes']}. المواعيد بيبعتها حد من الفريق.\n" if v["offline_place"] else "")
         return (
-            f"PRODUCT A2: {self.raw['products']['a2']['name']}. السعر {v['a2_price']} جنيه. "
+            f"PRODUCT A1 (للمبتدئين، ودي بداية معظم الناس): {self.raw['products']['a1']['name']}. "
+            f"السعر {v['a1_price']} جنيه. بيشمل: {v['a1_includes']}.\n"
+            f"PRODUCT A2 (للي خلص A1): {self.raw['products']['a2']['name']}. السعر {v['a2_price']} جنيه. "
             f"PDF على واتساب بعد الدفع، خلال {v['a2_delivery']}.\n"
-            f"PRODUCT A1 (للمبتدئين): {self.raw['products']['a1']['name']}. السعر {v['a1_price']} جنيه. "
-            f"بيشمل: {v['a1_includes']}.\n"
-            f"PRINTED COPY: {printed}\n"
+            f"BUNDLE (product=bundle): الكتابين A1 وA2 مع 8 حصص بـ{v['bundle_price']} جنيه.\n"
+            f"PRINTED COPY (product=print): {printed}\n"
+            f"{sessions}{offline}"
             f"PAYMENT METHODS: {methods} (التفاصيل بيبعتها الكود، مش إنت).\n"
             f"FACTS (you may only use these):\n{facts}\n"
             f"UNITS:\n{units}"
@@ -258,6 +296,14 @@ class Business:
             out.append("sample_pages.a1 is empty: beginners who ask for A1 pages are handed to a person")
         if not self.raw["products"]["a1"].get("includes"):
             out.append("products.a1.includes is empty: the AI can't say what A1 contains")
+        if not self.placement_test_url:
+            out.append("links.placement_test_url is empty: 'درست شوية' and 'اختبار' go to a person")
+        if not self.bundle_price:
+            out.append("extra_prices.bundle is empty: 'الكتابين' can't be quoted")
+        for product in ("a1", "a2"):
+            for page in self.sample_pages(product):
+                if not page.startswith("http") and not Path(page).exists():
+                    out.append(f"sample page not found: {page} (check the exact file name)")
         return out
 
 

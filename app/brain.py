@@ -17,7 +17,7 @@ STAGES = {"qualifying_level", "qualifying_reason", "matching", "closing", "await
 ACTIONS = {"none", "send_samples", "send_payment_steps", "handoff_human", "notify_human"}
 LEVELS = {"finished_a1", "studying_a1", "beginner", "unknown"}
 REASONS = {"work", "study", "travel", "school", "class", "busy", "other", "unknown"}
-PRODUCTS = {"a2", "a1", "unknown"}
+PRODUCTS = {"a2", "a1", "bundle", "print", "unknown"}
 
 OUTPUT_SPEC = """# Output
 Return only one JSON object and nothing else:
@@ -26,12 +26,15 @@ Return only one JSON object and nothing else:
  "action": "<none | send_samples | send_payment_steps | handoff_human | notify_human>",
  "level": "<finished_a1 | studying_a1 | beginner | unknown>",
  "reason": "<work | study | travel | school | class | busy | other | unknown>",
- "product": "<a2 | a1 | unknown>",
+ "product": "<a1 | a2 | bundle | print | unknown>",
  "note": "<one short English line for the human team>"}
 Actions: send_samples only after they agree to see pages (the code sends the images).
 send_payment_steps only after they pick a payment method or clearly say they want to pay; keep "reply" to one short
 word like "تمام." because the code sends the exact amount and payment details (and asks which method if unclear).
-handoff_human as the playbook says. notify_human when they promise to pay later or ask about a printed copy."""
+product: bundle = both books (A1 + A2, 8 sessions); print = PDF + printed copy. The code quotes the price of the
+product you set, so set it whenever they say which one they want.
+handoff_human as the playbook says. notify_human when they promise to pay later without a time, ask about a printed
+copy, or give the student's name and WhatsApp number for the centre."""
 
 
 @dataclass

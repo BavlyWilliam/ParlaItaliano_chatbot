@@ -83,5 +83,8 @@ A pass is a signal, not proof. Read the transcripts.
    the bot said?
 3. Check the hand-overs: did a person answer quickly? Was the hand-over needed?
 4. For each pattern you see twice, add or fix one example, run the role-plays, and reload.
+5. If the fix is a rule (a phrase that must always get the same answer), add it to `app/intents.py` with a test,
+   like `tests/test_chat_review_2026_10_17.py`: one test per thing that went wrong, named after the behaviour
+   you want. Write up the week in `docs/CHAT_REVIEW_<date>.md` (observation, interpretation, change).
 
 Do not train on customers' personal details. Write examples in your own words.

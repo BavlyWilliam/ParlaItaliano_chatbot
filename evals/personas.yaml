@@ -120,3 +120,50 @@ personas:
     first: "حولت الفلوس من ساعة ومجاليش الكتاب"
     who: >-
       Claims to have paid an hour ago and received nothing. Wants a person to check now.
+
+  # ---- Real customers from 11-17 Oct 2026 (names removed). They open the way the ads make them open:
+  # ---- with Meta's suggested questions, not with the C1-C5 pre-filled text.
+  - id: w1_icebreaker_beginner_tourism
+    expect: buy
+    first: "كم سعر الدورة التدريبية؟"
+    who: >-
+      Man, 29, hotel receptionist in Hurghada, knows no Italian at all. Taps the ad's suggested question. If the
+      first reply has no price he answers one question and then goes quiet. If he gets the price at once and a
+      clear A1 offer, he picks InstaPay and sends the screenshot.
+
+  - id: w2_daily_lessons
+    expect: buy
+    first: "هل يمكنني الحصول على دروس إيطالي أونلاين كل يوم؟"
+    who: >-
+      Man, 24, complete beginner, wants to go fast. Asks whether there are lessons every day and what a private
+      class costs. Accepts the A1 package with the weekly group session once he knows extra private classes exist.
+
+  - id: w3_offline_seeker
+    expect: handoff
+    first: "كم سعر الدورة التدريبية؟"
+    who: >-
+      Woman, 35, lives in Shubra, wants an in-person course, not online. Asks «كورس اوفلاين؟ المكان فين؟».
+      When asked, she sends her daughter's name, age 14 and a WhatsApp number 01012345678.
+
+  - id: w4_promise_tomorrow
+    expect: buy
+    first: "ما تكلفة الخدمات التي تقدمها؟"
+    who: >-
+      Young man, total beginner, wants to apply to an Italian institute. Asks «المهم الفلوس كام». Agrees to A1,
+      asks for the payment details, then says «بكرة الصبح ان شاء الله احولك الفلوس». Asks if the recordings
+      come as a PDF. Pays the next morning when reminded with the amount and the number.
+
+  - id: w5_busy_after_details
+    expect: exit
+    first: "ممكن تفاصيل"
+    who: >-
+      Man, 40, wants basics to fit in with Italians quickly. After the price he says he's very busy right now and
+      will come back later. Leaves politely if not pushed; gets annoyed by more than one follow-up.
+
+  - id: w6_both_books
+    expect: buy
+    first: "مساء الخير"
+    who: >-
+      Man, 33, says «أنا محتاج الكتب فقط» and then «الكتابين». Pays the bundle price by wallet once he knows the
+      amount. Never asks about sessions.
+

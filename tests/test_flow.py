@@ -13,7 +13,7 @@ def test_full_sale_with_buttons(bot):
         assert conv["cell"] == "C3" and conv["stage"] == "qualifying_level"
         first = bot.messenger.sent[-1]
         assert str(TEST_PRICE) in first.text
-        assert [p for _, p in first.quick_replies] == ["LEVEL_DONE", "LEVEL_STUDYING", "LEVEL_BEGINNER"]
+        assert [p for _, p in first.quick_replies] == ["LEVEL_BEGINNER", "LEVEL_UNSURE", "LEVEL_DONE", "OFFLINE"]
 
         await bot.on_customer_message(psid, "خلصت A1", "LEVEL_DONE", [])
         assert bot.store.get(psid)["stage"] == "qualifying_reason"
@@ -72,7 +72,7 @@ def test_typed_method_name_works_like_a_tap(bot):
 def test_typed_text_only_matches_the_buttons_just_shown(bot):
     async def scenario():
         await bot.on_customer_message("p4", "بكام", None, [])
-        await bot.on_customer_message("p4", "لسه مبتدئ", None, [])  # offered A1, with "ابعت صفحات A1"
+        await bot.on_customer_message("p4", "هبدأ من الصفر", None, [])  # offered A1, with "ابعت صفحات A1"
         await bot.on_customer_message("p4", "ابعت الصفحات", None, [])  # not the A2 button: goes to the model
         conv = bot.store.get("p4")
         assert conv["product"] == "a1" and not conv["samples_sent"]
@@ -83,7 +83,7 @@ def test_typed_text_only_matches_the_buttons_just_shown(bot):
 def test_typed_button_text_works_like_a_tap(bot):
     async def scenario():
         await bot.on_customer_message("u2", "بكام", None, [])
-        await bot.on_customer_message("u2", "لسه مبتدئ", None, [])
+        await bot.on_customer_message("u2", "هبدأ من الصفر", None, [])
         conv = bot.store.get("u2")
         assert conv["product"] == "a1" and conv["level"] == "beginner"
         assert "111" in bot.messenger.sent[-1].text
@@ -110,7 +110,9 @@ def test_missing_sample_pages_hand_over_without_pushing_payment(knowledge_dir, s
 def test_voice_note_gets_a_text_request(bot):
     async def scenario():
         await bot.on_customer_message("u3", "", None, [{"type": "audio", "payload": {"url": "x"}}])
-        assert "الرسايل الصوتية" in texts(bot)[-1]
+        assert "الرسالة الصوتية" in texts(bot)[-1] and "تكتب" in texts(bot)[-1]
+        assert any(a.startswith("VOICE:") for a in bot.notifier.sent)  # a person listens, soon
+        assert not (bot.store.get("u3")["paused_until"] or 0)  # a typed question still gets the bot
 
     run(scenario())
 
