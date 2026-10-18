@@ -4,7 +4,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-webhook-009688?logo=fastapi&logoColor=white)
 ![Messenger](https://img.shields.io/badge/Meta-Messenger%20Platform-0866FF?logo=messenger&logoColor=white)
 ![Models](https://img.shields.io/badge/AI-Gemini%20%7C%20Groq%20%7C%20Ollama-8E75B2)
-![Tests](https://img.shields.io/badge/tests-144-2ea44f)
+![Tests](https://img.shields.io/badge/tests-182-2ea44f)
 ![Status](https://img.shields.io/badge/status-dry%20run%20until%20approved-orange)
 
 A Facebook Messenger sales assistant for the **Parla Italiano A2 (Egyptian Edition)** book. It answers the
@@ -49,6 +49,13 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
   «درست شوية» gets the free level test link; «كورس في السنتر» gets the centre's place and price, then the
   student's name, age and WhatsApp go to a person with an alert.
 - «الكتابين» / «الاتنين» switch the chat to the bundle, and the payment message quotes its price.
+- The level test goes out as a message with a named link button ("Parla Italiano test"), never as a long
+  address, and Franco-Arabic asks («fy test?», «e5tbar», «fen el link?») get it too.
+- «لسه مهتم؟» once, before Meta's 24-hour window closes, with one-tap answers. A "no" asks why (price, timing,
+  another course, no need, or their own words); the reason is saved and in the CSV export, and "price" goes to a
+  person.
+- «فكرني بعد 15 دقيقة» / «tfakarny ba3d sa3a» sets a reminder at that time (the test, the payment, or a check-in);
+  past 24 hours it alerts a person instead.
 - A promise with a time ("tomorrow morning") is confirmed, nothing is sent before it, and at that time the
   customer gets the amount and the number. A day past Meta's 24-hour window alerts a person instead.
 - Two-tap qualification with quick-reply buttons: level (finished A1 / studying A1 / beginner) and reason
@@ -58,10 +65,19 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
   "I don't have InstaPay, only a wallet" gets the wallet details, never the refused method's.
 - Typed button text works like a tap, but only for the buttons the customer was just shown, so a beginner
   offered A1 can't land in the A2 flow by typing "send the pages".
+- Saving the free AI quota: a burst of 2-3 messages gets one AI reply, «ok» after a statement gets none,
+  "I want to talk to Marco" goes straight to a person, one chat can use at most 10 AI replies a day, the daily
+  count survives restarts and includes the playground, and the team is alerted at 80% of the day's allowance.
 - Free text goes to the AI, which follows a written playbook (rapport, BANT-lite, Voss labels and mirrors,
   calibrated questions, Fisher and Ury's interests-over-positions) and 16 worked role-plays.
 - Follow-ups inside Meta's 24-hour window: one nudge after 2 hours, one no-oriented question at 20 hours,
   then an alert asking a person whether to send a last message.
+
+**Privacy**
+- `/privacy` serves a bilingual privacy policy (`docs/privacy.html`) and `/data-deletion` links to its deletion
+  steps, so Meta's App settings get both URLs without a domain.
+- «احذف بياناتي» / "delete my data" deletes the person's conversation, messages and events at once, confirms, and
+  tells the team to remove them from the Desk.
 
 **Handing over**
 - Payment claims and "the book didn't arrive" are detected by code, never left to the AI. "I'll transfer
@@ -170,7 +186,7 @@ free-text replies, inside a prompt that holds only verified facts, and every rep
 | `evals/personas.yaml` | 23 simulated customers for role-play tests, 6 of them from the real chats of 11–17 Oct |
 | `scripts/chat_cli.py` | Chat with the bot in a terminal |
 | `scripts/run_evals.py` | Run the simulated customers against the bot and write `evals/report.md` |
-| `tests/` | 144 tests (one skips where the sample images are absent): flow, payment phrasings, guardrail phrasings, echoes, comments, labels, follow-ups, router, webhook, admin, playground, review regressions, and the 17 Oct chat review |
+| `tests/` | 182 tests (one skips where the sample images are absent): flow, payment phrasings, guardrail phrasings, echoes, comments, labels, follow-ups, router, webhook, admin, playground, review regressions, and the 17 Oct chat review |
 | `docs/CHAT_REVIEW_2026-10-17.md` | What the week's chats showed, and the change each finding led to |
 
 ## Data model
@@ -233,7 +249,7 @@ python -m venv .venv
 # Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env            # Windows: copy .env.example .env
-python -m pytest -q             # 144 tests, about 10 seconds, no internet needed
+python -m pytest -q             # 182 tests, about 15 seconds, no internet needed
 ```
 
 Try it without any API key, with a canned stand-in for the AI:
@@ -370,7 +386,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 ## Tests
 
 ```bash
-python -m pytest -q                      # 144 offline tests
+python -m pytest -q                      # 182 offline tests
 python -m scripts.run_evals --mock       # plumbing check with a scripted customer
 python -m scripts.run_evals              # 17 role-plays with your real model (about 150-400 calls)
 python -m scripts.run_evals --only d2_haggler

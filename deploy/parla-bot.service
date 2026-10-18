@@ -1,0 +1,15 @@
+# Copy to /etc/systemd/system/parla-bot.service on the server (see docs/HOSTING.md, option C).
+[Unit]
+Description=Parla sales bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/parla-sales-bot
+ExecStart=/home/ubuntu/parla-sales-bot/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

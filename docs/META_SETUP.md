@@ -1,6 +1,29 @@
 # Connect the bot to the Facebook Page
 
-## Where you are (17 Oct 2026)
+## Where you are (18 Oct 2026, checked in the app)
+
+| Item | State |
+| --- | --- |
+| Bot on your PC + ngrok | Running: `/health` ok, `LIVE_MODE=false` |
+| Callback URL | Set to `https://daytime-eternal-sensation.ngrok-free.dev/webhook`, verify token set |
+| Page | «Italiano con Prof. Marco» (108313314436553) connected |
+| Webhook fields | Done 18 Oct: `messages`, `messaging_postbacks`, `message_echoes`, `messaging_referrals`, app level and Page level |
+| App settings → Basic | Done 18 Oct: icon, category "Messenger bots for business", privacy policy `https://bavlywilliam.github.io/Audio-Books-website/privacy.html`, data deletion `…/privacy.html#delete`. The "ineligible for submission" banner is gone |
+| Permissions | `pages_messaging`, `pages_manage_metadata`, `business_management`: "Ready for testing" (Standard Access) |
+| Publish | **Greyed out**: "not all requirements are complete". Open items on the dashboard: Business and access verification, App Review, Facebook Login for Business (added by Meta to business apps; the bot doesn't use it) |
+| Business verification | Portfolio "Marco Ashraf": "Eligible for verification", not started. **Blocked (19 Oct):** Meta accepts only a business registration or licence, a government tax certificate, or a business bank statement as proof of the legal name (a utility bill proves only address/phone). Marco has a national ID and a driving licence, which are not accepted. Route: tax card (بطاقة ضريبية) → verification ("Egypt", Sole Proprietorship) → App Review → Publish |
+| App Review | Draft "Not submitted" with 6 permissions: `pages_messaging`, `pages_manage_metadata`, `pages_show_list`, `pages_read_engagement`, `pages_utility_messaging`, `public_profile`. The bot doesn't send utility templates, so `pages_utility_messaging` can be removed before submitting |
+| No-role test (19 Oct, 00:26–00:31) | LIVE_MODE=true. Every webhook call came from one account (yours, a role holder): the bot answered it. A second account with no role got only the Business Suite automations; **none of its messages reached the bot**. Confirms: customers reach the bot only after Publish |
+| Your `.env` | Filled 18 Oct: `/health` shows every `meta_filled` value `true`, `setup_problems` empty |
+
+You don't need a domain or a website. The bot serves its own privacy page at `/privacy` and the deletion steps at
+`/data-deletion`, and `docs/privacy.html` can also go on any free public page (GitHub Pages).
+
+The app's own Messenger setup page says all Messenger apps must pass App Review before they can talk to everyone;
+until then, only people with a role on the app get answers. Meta's overview page says review isn't needed for
+your own Page. Step 9 below (the no-role test) settles it for your app.
+
+## Where you were (17 Oct 2026)
 
 The app **Parla Italiano Messenger Bot** exists and is **Unpublished**. On its dashboard, "Customize the Engage
 with customers on Messenger use case" and "Review and complete testing requirements" are ticked. Next, in order:

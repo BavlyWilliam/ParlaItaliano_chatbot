@@ -1,0 +1,16 @@
+# Copy to /etc/systemd/system/ngrok.service on the server (see docs/HOSTING.md, option C).
+# On the free plan, "ngrok http 8000" uses your one dev domain, so Meta's callback URL stays the same.
+# Stop ngrok on your PC first: the dev domain can only be online in one place.
+[Unit]
+Description=ngrok tunnel to the Parla bot
+After=network-online.target parla-bot.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/ngrok http 8000 --log stdout
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

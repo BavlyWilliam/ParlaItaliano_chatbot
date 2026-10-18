@@ -36,6 +36,8 @@ class Sent:
     text: str = ""
     quick_replies: list[tuple[str, str]] = field(default_factory=list)
     messaging_type: str = "RESPONSE"
+    url: str = ""    # kind "link": where the button opens
+    title: str = ""  # kind "link": the button's label (Meta allows 20 characters)
 
 
 class Messenger:
@@ -66,6 +68,21 @@ class Messenger:
             message["quick_replies"] = [
                 {"content_type": "text", "title": title[:20], "payload": payload} for title, payload in quick_replies
             ]
+        await self._post(
+            f"{self.page_id}/messages",
+            {"recipient": {"id": psid}, "messaging_type": messaging_type, "message": message},
+        )
+
+    async def send_link(self, psid: str, text: str, title: str, url: str,
+                        messaging_type: str = "RESPONSE") -> None:
+        """A message with one named button that opens a web page, so the customer never sees a long URL."""
+        message = {
+            "attachment": {"type": "template", "payload": {
+                "template_type": "button", "text": text[:640],
+                "buttons": [{"type": "web_url", "url": url, "title": title[:20]}],
+            }},
+            "metadata": BOT_TAG,
+        }
         await self._post(
             f"{self.page_id}/messages",
             {"recipient": {"id": psid}, "messaging_type": messaging_type, "message": message},
@@ -149,6 +166,8 @@ class DryRunMessenger:
         if self.echo:
             if item.kind == "image":
                 print(f"  [صورة: {item.text}]")
+            elif item.kind == "link":
+                print(f"\nBOT: {item.text}\n     [زرار: {item.title}] -> {item.url}")
             else:
                 print(f"\nBOT: {item.text}")
                 for i, (title, _) in enumerate(item.quick_replies, 1):
@@ -157,6 +176,10 @@ class DryRunMessenger:
     async def send_text(self, psid: str, text: str, quick_replies: list[tuple[str, str]] | None = None,
                         messaging_type: str = "RESPONSE") -> None:
         self._show(Sent(psid, "text", text, list(quick_replies or []), messaging_type))
+
+    async def send_link(self, psid: str, text: str, title: str, url: str,
+                        messaging_type: str = "RESPONSE") -> None:
+        self._show(Sent(psid, "link", text, [], messaging_type, url=url, title=title[:20]))
 
     async def send_image(self, psid: str, source: str) -> None:
         self._show(Sent(psid, "image", source))

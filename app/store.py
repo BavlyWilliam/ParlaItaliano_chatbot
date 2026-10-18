@@ -53,6 +53,10 @@ CONV_COLUMNS = {
     "followups_sent": "INTEGER DEFAULT 0",
     "promise_at": "REAL",                # the time the customer said they'd pay; the bot reminds them then
     "promise_said": "TEXT",              # their words for it, e.g. "بكرة الصبح"
+    "remind_at": "REAL",                 # they asked «فكرني بعد ساعة»: the bot reminds them then
+    "remind_note": "TEXT",               # what to remind about: test | payment | general
+    "checkin": "TEXT",                   # their answer to «لسه مهتم؟»: yes | later | no
+    "lost_reason": "TEXT",               # why they said no: price | time | other_course | no_need | their words
     "note": "TEXT",
     "created_at": "REAL",
     "updated_at": "REAL",
@@ -132,6 +136,17 @@ class Store:
         with self._lock, self._db:
             self._db.execute(f"UPDATE conversations SET {sets} WHERE psid=?", (*fields.values(), psid))
 
+    def forget(self, psid: str) -> None:
+        """Deletes everything stored about one person (their "delete my data" request)."""
+        lead = hash_id(psid)
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM messages WHERE psid=?", (psid,))
+            self._db.execute("DELETE FROM conversations WHERE psid=?", (psid,))
+            self._db.execute("DELETE FROM events WHERE psid=?", (lead,))
+            for key in self._db.execute("SELECT key FROM kv").fetchall():
+                if key["key"].endswith(":" + psid):
+                    self._db.execute("DELETE FROM kv WHERE key=?", (key["key"],))
+
     def find_by_lead(self, lead: str) -> str | None:
         with self._lock:
             rows = self._db.execute("SELECT psid FROM conversations").fetchall()
@@ -140,7 +155,7 @@ class Store:
     def all_active(self) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT * FROM conversations WHERE stage NOT IN ('paid','closed','not_qualified')"
+                "SELECT * FROM conversations WHERE stage NOT IN ('paid','closed','not_qualified','lost')"
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -224,6 +239,7 @@ class Store:
         keep = [
             "source", "cell", "stage", "level", "reason", "product", "qualified", "samples_sent",
             "payment_sent_at", "pay_method", "screenshot_at", "paid_at", "followups_sent", "promise_at",
+            "checkin", "lost_reason",
             "created_at", "updated_at",
         ]
         with self._lock:

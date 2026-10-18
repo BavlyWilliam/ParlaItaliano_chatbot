@@ -150,8 +150,17 @@ TOPIC_PATTERNS: dict[str, re.Pattern] = {
     "details": re.compile(r"تفاصيل|معلومات|details|info\b|ممكن اعرف"),
     "offline": re.compile(r"اوفلاين|اوف لاين|offline|سنتر|السنتر|حضوري|المكان فين|فين المكان|مكانكم|العنوان|"
                           r"مكانه فين|مكانها فين|شبرا|روض الفرج|المقر"),
-    "test": re.compile(r"اختبار|امتحان تحديد|تحديد (?:ال)?مستوي|level test|placement"),
+    # Arabic, English, and Franco-Arabic (Arabic typed in Latin letters: «fy test mmkn a3mlo?», «e5tbar»)
+    "test": re.compile(r"اختبار|امتحان تحديد|تحديد (?:ال)?مستوي|level test|placement|\btest\b|\bexam\b|"
+                       r"\be(?:5|kh)t[ie]?bar|\b[ei]mt[ie]?7an"),
 }
+
+# "Where's the link?" in Arabic, English or Franco-Arabic. The code answers it when the test was just offered.
+LINK_RE = re.compile(r"لينك|اللينك|الرابط|\blink\b|\blinks\b|\blenk\b")
+
+
+def asks_for_link(text: str) -> bool:
+    return bool(LINK_RE.search(normalize_text(text)))
 
 
 # Meta's suggested questions, word for word as they arrive (seen 11-17 Oct). Only these exact texts count as a
@@ -265,6 +274,55 @@ def promise_time(when: set[str], now_local) -> tuple[object | None, str]:
     return at, "النهارده بعد 3 ساعات"
 
 
+# ---------------------------------------------------------------------------- "I want a person"
+# Answered by code: an AI call that only ends in a hand-over wastes the free quota (18 Oct test chat).
+WANTS_HUMAN = re.compile(
+    r"(?:عايز|عاوز|محتاج|ممكن|حابب|اريد|أريد) ?(?:ا|أ)?كلم|اكلم (?:حد|الاستاذ|مستر|بروف|prof|ماركو|marco)|"
+    r"كلمني|بني ?ادم|حد من الفريق|موظف|خدمه العملاء|"
+    r"\b(?:3a[yw]z|3awz|3ayez|momken|7abeb)? ?a(?:k|kh)a?l(?:e)?m\b|\bkalem(?:ny|ni)\b|"
+    r"\b(?:real person|human|agent|talk to (?:someone|marco|a person))\b")
+
+
+def wants_human(text: str) -> bool:
+    return bool(WANTS_HUMAN.search(normalize_text(text)))
+
+
+# ---------------------------------------------------------------------------- "remind me in 15 minutes"
+REMIND_RE = re.compile(r"فكرني|فكرنى|ذكرني|افتكرني|نبهني|تفكرني|\bt?fa?k+a?rn[iy]\b|\bt?fek+rn[iy]\b|"
+                       r"\bremind(?:er| me)?\b")
+MINUTES_RE = re.compile(r"(\d{1,3}) ?(?:دقيقه|دقايق|دقيقة|دق|min|mins|minute|minutes|da2i2a|da2aye2|d2ay2)\b")
+HOURS_RE = re.compile(r"(\d{1,2}) ?(?:ساعه|ساعات|ساعة|hour|hours|hr|hrs|sa3a|sa3at)\b")
+ONE_HOUR_RE = re.compile(r"(?:بعد|كمان) ساعه|\b(?:ba3d|kaman) sa3a\b|\bin an hour\b")
+TWO_HOURS_RE = re.compile(r"ساعتين|\bsa3t[ei]+n\b")
+HALF_HOUR_RE = re.compile(r"نص ساعه|\bnos sa3a\b|half an hour")
+
+
+def reminder_request(text: str, now_local) -> dict | None:
+    """None if this isn't «remind me ...». Otherwise {"at": datetime or None, "said": how to say it}:
+    at is None when they didn't say when (the bot asks)."""
+    from datetime import timedelta
+    t = normalize_text(text)
+    if not REMIND_RE.search(t):
+        return None
+    if m := MINUTES_RE.search(t):
+        n = max(1, int(m.group(1)))
+        return {"at": now_local + timedelta(minutes=n), "said": f"كمان {n} دقيقة"}
+    if HALF_HOUR_RE.search(t):
+        return {"at": now_local + timedelta(minutes=30), "said": "كمان نص ساعة"}
+    if TWO_HOURS_RE.search(t):
+        return {"at": now_local + timedelta(hours=2), "said": "كمان ساعتين"}
+    if m := HOURS_RE.search(t):
+        n = max(1, int(m.group(1)))
+        return {"at": now_local + timedelta(hours=n), "said": f"كمان {n} ساعة"}
+    if ONE_HOUR_RE.search(t):
+        return {"at": now_local + timedelta(hours=1), "said": "كمان ساعة"}
+    words = {name for name, pattern in WHEN_WORDS.items() if pattern.search(t)} - {"hour"}
+    if words:
+        at, said = promise_time(words, now_local)
+        return {"at": at, "said": said or "في الميعاد اللي قلته"}
+    return {"at": None, "said": ""}
+
+
 # ---------------------------------------------------------------------------- contact details (offline leads)
 PHONE_IN_TEXT = re.compile(r"(?:\+?20|0)?1[0125][\s-]?\d{3,4}[\s-]?\d{4}")
 
@@ -279,3 +337,13 @@ FINISHED_TEST = re.compile(r"^(?:خلاص )?(?:خلصت|خلصته|خلصتها|
 
 def finished_test(text: str) -> bool:
     return bool(FINISHED_TEST.match(_PUNCT_RE.sub("", normalize_text(text)).strip()))
+
+
+# ---------------------------------------------------------------------------- "delete my data"
+# The privacy page (docs/privacy.html) promises this works, so it is handled by code, never by the AI.
+DELETE_DATA = re.compile(r"(?:احذف|امسح|احذفو|امسحو|احذفي|امسحي|شيل|شيلو)(?:ا)? ?(?:كل )?(?:بياناتي|البيانات بتاعتي|الداتا بتاعتي|داتا بتاعتي|معلوماتي|بيانات المحادثه)"
+                         r"|delete (?:all )?my (?:data|info|information)|remove my data")
+
+
+def wants_data_deleted(text: str) -> bool:
+    return bool(DELETE_DATA.search(normalize_text(text)))

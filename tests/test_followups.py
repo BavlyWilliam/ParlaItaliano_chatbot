@@ -16,7 +16,8 @@ def test_followup_schedule_inside_the_24_hour_window(bot):
         assert bot.store.get(psid)["followups_sent"] == 1
         assert await bot.run_followups(now=t0 + 10 * 3600) == 0        # nothing new yet
         assert await bot.run_followups(now=t0 + 20 * 3600 + 10) == 1   # 20 hours: second follow-up
-        assert bot.messenger.sent[-1].text.startswith("قررت")
+        assert bot.messenger.sent[-1].text.startswith("لسه حابب")  # «لسه مهتم؟» with buttons
+        assert [p for _, p in bot.messenger.sent[-1].quick_replies] == ["CHECKIN_YES", "CHECKIN_LATER", "CHECKIN_NO"]
         assert await bot.run_followups(now=t0 + 30 * 3600) == 0        # past 24 h: the bot stays silent
         assert await bot.run_followups(now=t0 + 49 * 3600) == 0        # day 2+: a person is alerted instead
         assert any("quiet 2 days" in a for a in bot.notifier.sent)

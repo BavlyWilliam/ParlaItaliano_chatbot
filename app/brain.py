@@ -14,7 +14,7 @@ from .llm import LLMError, LLMRouter, parse_json_reply
 log = logging.getLogger("parla.brain")
 
 STAGES = {"qualifying_level", "qualifying_reason", "matching", "closing", "awaiting_payment", "not_qualified", "human"}
-ACTIONS = {"none", "send_samples", "send_payment_steps", "handoff_human", "notify_human"}
+ACTIONS = {"none", "send_samples", "send_test", "send_payment_steps", "handoff_human", "notify_human"}
 LEVELS = {"finished_a1", "studying_a1", "beginner", "unknown"}
 REASONS = {"work", "study", "travel", "school", "class", "busy", "other", "unknown"}
 PRODUCTS = {"a2", "a1", "bundle", "print", "unknown"}
@@ -23,12 +23,14 @@ OUTPUT_SPEC = """# Output
 Return only one JSON object and nothing else:
 {"reply": "<your message in Egyptian Arabic>",
  "stage": "<qualifying_level | qualifying_reason | matching | closing | awaiting_payment | not_qualified | human>",
- "action": "<none | send_samples | send_payment_steps | handoff_human | notify_human>",
+ "action": "<none | send_samples | send_test | send_payment_steps | handoff_human | notify_human>",
  "level": "<finished_a1 | studying_a1 | beginner | unknown>",
  "reason": "<work | study | travel | school | class | busy | other | unknown>",
  "product": "<a1 | a2 | bundle | print | unknown>",
  "note": "<one short English line for the human team>"}
 Actions: send_samples only after they agree to see pages (the code sends the images).
+send_test when they want the free written level test or ask for its link; keep "reply" to one short word like
+"تمام." because the code sends the test with its link button. Never write a link yourself: links are removed.
 send_payment_steps only after they pick a payment method or clearly say they want to pay; keep "reply" to one short
 word like "تمام." because the code sends the exact amount and payment details (and asks which method if unclear).
 product: bundle = both books (A1 + A2, 8 sessions); print = PDF + printed copy. The code quotes the price of the
@@ -133,7 +135,7 @@ class Brain:
             note=str(data.get("note") or "")[:300],
             provider=provider,
         )
-        if not reply and action not in {"send_payment_steps", "handoff_human", "send_samples"}:
+        if not reply and action not in {"send_payment_steps", "handoff_human", "send_samples", "send_test"}:
             decision.action = "handoff_human"
             decision.note = f"empty or unreadable model output: {raw[:200]}"
             return decision

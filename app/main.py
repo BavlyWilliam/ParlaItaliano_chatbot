@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import dataclasses
 import html
 import io
 import json
@@ -31,6 +32,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 for noisy in ("httpx", "httpcore"):  # they log full request URLs, and Meta's URLs carry the Page token
     logging.getLogger(noisy).setLevel(logging.WARNING)
 log = logging.getLogger("parla")
+PRIVACY_PATH = Path(__file__).resolve().parent.parent / "docs" / "privacy.html"
 
 COOKIE = "parla_admin"
 
@@ -48,7 +50,9 @@ OUTCOMES = {
 }
 
 
-def build_bot(settings: Settings, client: httpx.AsyncClient, store: Store | None = None, messenger=None) -> Bot:
+def build_bot(settings: Settings, client: httpx.AsyncClient, store: Store | None = None, messenger=None,
+              counter_store: Store | None = None) -> Bot:
+    """counter_store: where the daily AI call counts live (default: this bot's own database)."""
     business = load_business(settings.knowledge_dir)
     store = store or Store(settings.db_path)
     if messenger is None:
@@ -57,7 +61,7 @@ def build_bot(settings: Settings, client: httpx.AsyncClient, store: Store | None
             if settings.live_mode
             else DryRunMessenger(echo=True)
         )
-    brain = Brain(business, build_router(settings.providers, client), settings.temperature,
+    brain = Brain(business, build_router(settings.providers, client, counter_store or store), settings.temperature,
                   settings.max_output_tokens, settings.max_reply_chars, business.hours.get("timezone", "Africa/Cairo"))
     notifier = Notifier(settings.telegram_bot_token, settings.telegram_chat_id, client)
     return Bot(settings, business, store, messenger, brain, notifier)
@@ -159,9 +163,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "live": settings.live_mode,
             "paused": bot.store.kv_get("paused") == "1",
             "providers": [p.name for p in settings.providers],
+            # Today's AI replies per provider against the free daily allowance the bot keeps to.
+            "ai_today": bot.brain.router.usage(),
+            # Which Meta settings are filled in .env (true/false only, never the values).
+            "meta_filled": {
+                "META_VERIFY_TOKEN": bool(settings.verify_token),
+                "META_APP_ID": bool(settings.app_id),
+                "META_APP_SECRET": bool(settings.app_secret),
+                "META_PAGE_ID": bool(settings.page_id),
+                "META_PAGE_ACCESS_TOKEN": bool(settings.page_access_token),
+                "ADMIN_TOKEN": bool(settings.admin_token),
+            },
             "setup_problems": config_problems(settings) + bot.biz.problems(),
             "setup_warnings": bot.biz.warnings(),
         }
+
+    # ------------------------------------------------------------------ public pages Meta asks for
+    # App settings → Basic needs a Privacy policy URL and a Data deletion instructions URL. Any public page works;
+    # these serve docs/privacy.html from the bot itself, so no domain or website is needed.
+    @app.get("/privacy", response_class=HTMLResponse)
+    async def privacy():
+        return HTMLResponse(PRIVACY_PATH.read_text(encoding="utf-8"))
+
+    @app.get("/data-deletion")
+    async def data_deletion():
+        return RedirectResponse("/privacy#delete", status_code=302)
 
     # ------------------------------------------------------------------ admin API
     @app.get("/admin/stats")
@@ -239,7 +265,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def _playground_bot() -> Bot:
         """A separate bot with its own memory and no Meta connection. Uses the real AI models from .env."""
         if app.state.playground is None:
-            pb = build_bot(settings, app.state.client, store=Store(":memory:"), messenger=DryRunMessenger())
+            # Same API keys as the live bot, so the same daily AI counter; no waiting for a second message.
+            pb = build_bot(dataclasses.replace(settings, ai_wait_seconds=0), app.state.client,
+                           store=Store(":memory:"), messenger=DryRunMessenger(), counter_store=app.state.bot.store)
             pb.notifier = Notifier("", "", None)  # practice chats never alert the team
             for product in ("a2", "a1"):
                 if not pb.biz.sample_pages(product):
@@ -267,7 +295,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "messages": [{"kind": m.kind, "text": m.text,
                           "image_url": (m.text if m.text.startswith(("http://", "https://"))
                                         else "/playground/image?source=" + quote(m.text)) if m.kind == "image" else None,
-                          "buttons": [{"title": t, "payload": p} for t, p in m.quick_replies]}
+                          "buttons": [{"title": t, "payload": p} for t, p in m.quick_replies],
+                          "link": {"title": m.title, "url": m.url} if m.kind == "link" else None}
                          for m in pb.messenger.sent[sent_before:]],
             "ai": [{"provider": a.get("provider"), "action": a.get("action"), "blocked": a.get("blocked"),
                     "fixes": a.get("fixes")} for a in ai],
@@ -428,6 +457,8 @@ header{padding:10px 16px;background:#fff;border-bottom:1px solid #ddd;display:fl
 .note{align-self:center;font-size:12px;color:#666;text-align:center}.alert{color:#b00020}
 .chips{align-self:flex-end;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .chips button{border:1px solid #0b84ff;color:#0b84ff;background:#fff;border-radius:16px;padding:4px 12px;cursor:pointer}
+.linkbtn{display:inline-block;margin-top:8px;padding:6px 14px;border:1px solid #0b84ff;border-radius:8px;color:#0b84ff;
+  background:#fff;text-decoration:none;font-weight:600}
 .tag{font-size:11px;color:#888;align-self:flex-end;margin-top:-6px}
 footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ddd;padding:10px;display:flex;gap:6px;
 box-sizing:border-box}
@@ -467,7 +498,9 @@ async function send(text, payload=null, attachment=null){
   for(const m of j.messages){
     if(m.kind==='image'){const d=add('msg img','[sample page]');const img=document.createElement('img');
       img.alt='Sample book page';img.src=m.image_url;img.onerror=()=>{img.remove();d.append(' (image unavailable)')};d.appendChild(img);continue}
-    add('msg bot',m.text);
+    const bubble=add('msg bot',m.text);
+    if(m.link){const a=document.createElement('a');a.href=m.link.url;a.target='_blank';a.rel='noopener';
+      a.className='linkbtn';a.textContent=m.link.title;bubble.appendChild(document.createElement('br'));bubble.appendChild(a)}
     if(m.buttons.length){const c=document.createElement('div');c.className='chips';
       for(const b of m.buttons){const btn=document.createElement('button');btn.textContent=b.title;
         btn.onclick=()=>send(b.title,b.payload);c.appendChild(btn)}log.appendChild(c)}}

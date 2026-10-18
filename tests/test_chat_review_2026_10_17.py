@@ -129,7 +129,8 @@ def test_unsure_button_sends_the_test_link(bot):
     async def scenario():
         await bot.on_customer_message("t1", PRICE_Q, None, [])
         await bot.on_customer_message("t1", "درست شوية", "LEVEL_UNSURE", [])
-        assert "docs.google.com/forms" in texts(bot)[-1] and "20" in texts(bot)[-1]
+        link = bot.messenger.sent[-1]
+        assert link.kind == "link" and "docs.google.com/forms" in link.url and "20" in link.text
 
     run(scenario())
 
@@ -137,7 +138,7 @@ def test_unsure_button_sends_the_test_link(bot):
 def test_typed_test_request_sends_the_link(bot):
     async def scenario():
         await bot.on_customer_message("t2", "عايز اختبار تحديد مستوى", None, [])
-        assert "docs.google.com/forms" in texts(bot)[-1]
+        assert bot.messenger.sent[-1].kind == "link" and "docs.google.com/forms" in bot.messenger.sent[-1].url
 
     run(scenario())
 
@@ -329,3 +330,144 @@ def test_configured_sample_pages_exist_on_disk():
         for page in pages:
             if not str(page).startswith("http"):
                 assert (ROOT / page).exists(), f"{product}: {page} not found"
+
+
+# ---------------------------------------------------------------------- 18 Oct: Meta needs these pages
+def test_privacy_page_and_deletion_link_are_served(settings):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    with TestClient(create_app(settings)) as client:
+        page = client.get("/privacy")
+        assert page.status_code == 200 and "احذف بياناتي" in page.text and 'id="delete"' in page.text
+        r = client.get("/data-deletion", follow_redirects=False)
+        assert r.status_code == 302 and r.headers["location"] == "/privacy#delete"
+        health = client.get("/health").json()
+        assert set(health["meta_filled"]) >= {"META_PAGE_ACCESS_TOKEN", "META_VERIFY_TOKEN"}
+        assert all(isinstance(v, bool) for v in health["meta_filled"].values())  # never the values
+
+
+def test_delete_my_data_removes_everything_and_tells_the_team(bot):
+    async def scenario():
+        await bot.on_customer_message("d1", PRICE_Q, None, [])
+        await bot.on_customer_message("d1", "إنستاباي", "PAY_1", [])
+        await bot.on_customer_message("d1", "لو سمحت احذف بياناتي", None, [])
+        assert "اتمسحت" in texts(bot)[-1]
+        assert bot.store.get("d1") is None and bot.store.history("d1") == []
+        assert bot.store.kv_get("card_at:d1") is None
+        assert any(a.startswith("DELETE") and "payment row" in a for a in bot.notifier.sent)
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("احذف بياناتي", True), ("امسحوا بياناتي لو سمحت", True), ("delete my data", True),
+    ("احذف الرسالة اللي فاتت", False), ("الكتاب فيه بيانات كتير؟", False),
+])
+def test_delete_request_wording(text, expected):
+    assert intents.wants_data_deleted(text) is expected
+
+
+def test_centre_and_private_class_facts_from_18_oct(bot):
+    assert "للكبار وطلاب المدارس" in bot.biz.text("offline_card")
+    assert "Google Classroom" in bot.biz.text("daily_line")
+
+
+# ---------------------------------------------------------------------- 18 Oct: the test link as a named button
+# Playground, 18 Oct: «fy test mmkn a3mlo?» went to the AI, which said "here's the link" twice without one
+# (links the AI writes are removed). The test now always goes out from code, as a button.
+def test_franco_arabic_test_request_gets_the_link_button(bot):
+    async def scenario():
+        await bot.on_customer_message("f1", PRICE_Q, None, [])
+        await bot.on_customer_message("f1", "fy test mmkn a3mlo?", None, [])
+        link = bot.messenger.sent[-1]
+        assert link.kind == "link"
+        assert link.url.startswith("https://docs.google.com/forms/") and link.title == "Parla Italiano test"
+        assert "http" not in link.text  # the customer sees the button, not the long address
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("text", ["e5tbar el level", "ممكن اعمل emte7an?", "exam?", "level test please"])
+def test_franco_and_english_test_words(text):
+    assert "test" in intents.opener_topics(text)
+
+
+def test_where_is_the_link_after_the_test_was_offered(bot):
+    class OffersTest(MockProvider):
+        async def complete(self, messages, temperature, max_tokens):
+            return json.dumps({"reply": "فيه اختبار تحديد مستوى مكتوب مجاني، تحب أبعتهولك؟", "action": "none",
+                               "stage": "qualifying_level"}, ensure_ascii=False)
+
+    async def scenario():
+        await bot.on_customer_message("f2", PRICE_Q, None, [])
+        bot.brain.router.providers = [OffersTest()]
+        await bot.on_customer_message("f2", "عندي سؤال عن المستوى", None, [])
+        assert bot.messenger.sent[-1].kind == "text"
+        await bot.on_customer_message("f2", "Fen el link?", None, [])
+        assert bot.messenger.sent[-1].kind == "link"
+
+    run(scenario())
+
+
+def test_link_question_without_a_test_offer_goes_to_the_ai(bot):
+    async def scenario():
+        await bot.on_customer_message("f3", PRICE_Q, None, [])
+        before = ai_calls(bot)
+        await bot.on_customer_message("f3", "فين لينك الصفحة؟", None, [])
+        assert ai_calls(bot) == before + 1
+        assert all(m.kind != "link" for m in bot.messenger.sent)
+
+    run(scenario())
+
+
+def test_ai_send_test_action_sends_the_button_not_its_own_words(bot):
+    class SendsTest(MockProvider):
+        async def complete(self, messages, temperature, max_tokens):
+            return json.dumps({"reply": "تمام، ده اللينك:", "action": "send_test", "stage": "qualifying_level"},
+                              ensure_ascii=False)
+
+    async def scenario():
+        await bot.on_customer_message("f4", PRICE_Q, None, [])
+        bot.brain.router.providers = [SendsTest()]
+        n = len(bot.messenger.sent)
+        await bot.on_customer_message("f4", "tb mmkn tb3to?", None, [])
+        new = bot.messenger.sent[n:]
+        assert [m.kind for m in new] == ["link"]  # no "here's the link" text without a link
+        assert bot.store.kv_get("test_sent:f4")
+
+    run(scenario())
+
+
+def test_button_label_fits_meta_limit_and_long_labels_are_flagged(bot):
+    assert len(bot.biz.placement_test_button) <= 20
+    bot.biz.raw["links"]["placement_test_button"] = "Parla Italiano written test"
+    assert any("placement_test_button" in w for w in bot.biz.warnings())
+
+
+def test_live_link_message_is_a_button_template():
+    import httpx
+    from app.messenger import Messenger
+
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"recipient_id": "1", "message_id": "m"})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            m = Messenger("123", "tok", "v26.0", client)
+            await m.send_link("psid1", "اضغط على الزرار تحت.", "Parla Italiano written test", "https://example.com/f")
+
+    run(scenario())
+    payload = seen["body"]["message"]["attachment"]["payload"]
+    assert payload["template_type"] == "button"
+    assert payload["buttons"] == [{"type": "web_url", "url": "https://example.com/f", "title": "Parla Italiano writt"}]
+    assert seen["body"]["message"]["metadata"] == "parla-bot"
+
+
+def test_business_yaml_loads_and_test_text_has_no_raw_address():
+    import yaml
+    data = yaml.safe_load((ROOT / "knowledge" / "business.yaml").read_text(encoding="utf-8"))
+    assert "{test_url}" not in data["templates"]["test_link"]
+    assert data["links"]["placement_test_url"].startswith("https://docs.google.com/forms/")

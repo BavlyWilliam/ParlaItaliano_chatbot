@@ -50,21 +50,37 @@ class MinuteWindow:
 
 
 class DailyBudget:
-    """Counts calls per Cairo calendar day, so a free tier's daily cap is never hit by surprise."""
+    """Counts calls per Cairo calendar day, so a free tier's daily cap is never hit by surprise.
 
-    def __init__(self, rpd: int, tz: str = "Africa/Cairo"):
+    With a store (anything with kv_get/kv_set), the count lives in the database: it survives restarts and is
+    shared by the live bot and the playground, which use the same API key and so the same daily quota."""
+
+    def __init__(self, rpd: int, tz: str = "Africa/Cairo", store=None, name: str = ""):
         self.rpd = max(1, rpd)
         self.tz = ZoneInfo(tz)
+        self.store = store
+        self.key = f"llm_calls:{name}"
         self.day = ""
         self.count = 0
 
+    def _today(self) -> str:
+        return datetime.now(self.tz).strftime("%Y-%m-%d")
+
+    def used(self) -> int:
+        today = self._today()
+        if self.store is not None:
+            day, _, n = (self.store.kv_get(self.key) or "").partition("|")
+            return int(n) if day == today and n.isdigit() else 0
+        return self.count if self.day == today else 0
+
     def try_take(self) -> bool:
-        today = datetime.now(self.tz).strftime("%Y-%m-%d")
-        if today != self.day:
-            self.day, self.count = today, 0
-        if self.count >= self.rpd:
+        today, count = self._today(), self.used()
+        if count >= self.rpd:
             return False
-        self.count += 1
+        if self.store is not None:
+            self.store.kv_set(self.key, f"{today}|{count + 1}")
+        else:
+            self.day, self.count = today, count + 1
         return True
 
 
@@ -160,6 +176,14 @@ class LLMRouter:
             raise ValueError("at least one provider is required")
         self.providers = providers
 
+    def usage(self) -> dict[str, dict[str, int]]:
+        """Today's AI calls per provider against its daily budget."""
+        return {p.name: {"used": p.budget.used(), "limit": p.budget.rpd} for p in self.providers}
+
+    def share_used(self) -> float:
+        used = sum(p.budget.used() for p in self.providers)
+        return used / max(1, sum(p.budget.rpd for p in self.providers))
+
     async def complete(self, messages: list[dict], temperature: float = 0.4, max_tokens: int = 600) -> tuple[str, str]:
         errors: list[str] = []
         for p in self.providers:
@@ -187,10 +211,15 @@ class LLMRouter:
         raise LLMError("; ".join(errors) or "no provider available")
 
 
-def build_router(provider_configs: list[ProviderConfig], client: httpx.AsyncClient) -> LLMRouter:
+def build_router(provider_configs: list[ProviderConfig], client: httpx.AsyncClient,
+                 counter_store=None) -> LLMRouter:
+    """counter_store: keep the daily call counts in the database (see DailyBudget)."""
     providers = []
     for cfg in provider_configs:
-        providers.append(MockProvider(cfg) if cfg.name == "mock" else OpenAICompatProvider(cfg, client))
+        p = MockProvider(cfg) if cfg.name == "mock" else OpenAICompatProvider(cfg, client)
+        if counter_store is not None:
+            p.budget = DailyBudget(cfg.rpd, store=counter_store, name=cfg.name)
+        providers.append(p)
     return LLMRouter(providers)
 
 

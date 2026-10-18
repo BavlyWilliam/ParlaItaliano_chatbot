@@ -126,6 +126,10 @@ class Settings:
     unanswered_alert_minutes: float = 15.0  # alert a person when a customer has waited this long for any reply
     inbox_labels: bool = False              # mirror C1..C5 / Qualified / Price sent into Business Suite labels
     max_reply_chars: int = 500
+    # Saving the free AI quota: wait this long after a message so a burst of 2-3 messages gets one AI reply,
+    # and hand a chat to a person after this many AI replies in one day (0 = no cap).
+    ai_wait_seconds: float = 0.0
+    ai_per_chat_per_day: int = 10
     history_messages: int = 12
     temperature: float = 0.4
     max_output_tokens: int = 1000  # headroom for models that think before answering; replies stay short
@@ -184,6 +188,8 @@ def load_settings() -> Settings:
         unanswered_alert_minutes=_float("UNANSWERED_ALERT_MINUTES", 15.0),
         inbox_labels=_bool("INBOX_LABELS", False),
         max_reply_chars=_int("MAX_REPLY_CHARS", 500),
+        ai_wait_seconds=_float("AI_WAIT_SECONDS", 5.0),
+        ai_per_chat_per_day=_int("AI_PER_CHAT_PER_DAY", 10),
         history_messages=_int("HISTORY_MESSAGES", 12),
         temperature=_float("LLM_TEMPERATURE", 0.4),
         max_output_tokens=_int("LLM_MAX_OUTPUT_TOKENS", 1000),

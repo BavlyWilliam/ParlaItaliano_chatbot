@@ -147,6 +147,11 @@ class Business:
     def placement_test_url(self) -> str:
         return str((self.raw.get("links") or {}).get("placement_test_url") or "").strip()
 
+    @property
+    def placement_test_button(self) -> str:
+        """The label on the test's link button. Meta cuts button labels at 20 characters."""
+        return str((self.raw.get("links") or {}).get("placement_test_button") or "Parla Italiano test").strip()
+
     def values(self) -> dict[str, str]:
         products = self.raw["products"]
         sessions = self.raw.get("sessions") or {}
@@ -298,6 +303,9 @@ class Business:
             out.append("products.a1.includes is empty: the AI can't say what A1 contains")
         if not self.placement_test_url:
             out.append("links.placement_test_url is empty: 'درست شوية' and 'اختبار' go to a person")
+        if len(self.placement_test_button) > 20:
+            out.append(f"links.placement_test_button has {len(self.placement_test_button)} characters: Meta shows "
+                       f"only 20, so customers see '{self.placement_test_button[:20]}'")
         if not self.bundle_price:
             out.append("extra_prices.bundle is empty: 'الكتابين' can't be quoted")
         for product in ("a1", "a2"):

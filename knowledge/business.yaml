@@ -36,7 +36,7 @@ extra_prices:
   printed_copy: 500       # PDF + printed copy + 4 sessions (A1 or A2); shipping extra
   bundle: 600             # A1 + A2 PDFs + 8 sessions. "الكتابين" in a chat means this (Ashraf N., 12 Oct)
   separately: 700         # A1 + A2 bought one by one (350 + 350): the bundle's "بدل 700"
-  private_class: 80       # one extra private online class, 1.5 hours. CHECK: still open (Q3, 13 Oct)
+  private_class: 80       # one extra private online class, 1.5 hours, on Google Classroom (confirmed 18 Oct)
   offline_class: 80       # one class at the centre (دوران شبرا), 1.5 hours, centre + booklets included
   speaking_test: 150      # placement test with a speaking part with Prof. Marco
   # The speaking test's credit toward a book (50 or 75 EGP) is not decided yet. Add it here and to
@@ -58,7 +58,7 @@ sessions:
   group_max: 8
   platform: "Google Classroom"
 
-# Classes in person at the centre. Five of 35 leads asked where we are or for an offline course (11-17 Oct),
+# Classes in person at the centre, for adults and school students (confirmed 18 Oct). Five of 35 leads asked where we are or for an offline course (11-17 Oct),
 # and nobody got the place and the price in one message. The bot now answers, then collects the student's
 # name, age and WhatsApp number and hands the chat to a person to send the schedule.
 offline:
@@ -71,6 +71,8 @@ links:
   # Sent only by the code (the AI can never send links). Use the ORGANIC pre-filled link of the Form.
   placement_test_url: "https://docs.google.com/forms/d/e/1FAIpQLSdoUx6CjX0cjVxNNo1rdZ9m1apOvbijvYPW663fiDumJGPKJA/viewform"
   placement_test_minutes: 20
+  # The label on the test's button. Meta shows at most 20 characters ("Parla Italiano written test" has 27).
+  placement_test_button: "Parla Italiano test"
 
 hours:
   timezone: "Africa/Cairo"
@@ -85,8 +87,8 @@ facts:
   - "الحصص الأربعة جماعية في مجموعة صغيرة (8 بحد أقصى)، كل سبت الساعة 12 الضهر، الحصة ساعة، على Google Classroom."
   - "PDF ونسخة مطبوعة و4 حصص: 500 جنيه + مصاريف الشحن حسب المنطقة. النسخة المطبوعة بتتطبع عند الطلب."
   - "باقة الكتابين A1 وA2 و8 حصص (4 لكل كتاب): 600 جنيه بدل 700 لو اتشروا لوحدهم."
-  - "حصة برايفت أونلاين زيادة، من غير كتاب: 80 جنيه لمدة ساعة ونص. متاح لحد 3 مرات في الأسبوع."
-  - "فيه حصص أوفلاين في السنتر في دوران شبرا – روض الفرج: الحصة ساعة ونص بـ 80 جنيه، شاملة السنتر والملازم ومتابعة يومية على واتساب. المواعيد بيبعتها حد من الفريق."
+  - "حصة برايفت أونلاين زيادة على Google Classroom، من غير كتاب: 80 جنيه لمدة ساعة ونص. متاح لحد 3 مرات في الأسبوع."
+  - "فيه حصص أوفلاين في السنتر في دوران شبرا – روض الفرج، للكبار وطلاب المدارس: الحصة ساعة ونص بـ 80 جنيه، شاملة السنتر والملازم ومتابعة يومية على واتساب. المواعيد بيبعتها حد من الفريق."
   - "كل قاعدة مشروحة بالعامية المصرية، والأمثلة والحوارات بالإيطالي."
   - "كتاب A2 فيه 12 وحدة في 4 مراحل. بعد كل وحدة امتحان قصير، وفي آخر الكتاب اختبار A2 تجريبي."
   - "المذاكرة المقترحة 20 لـ 30 دقيقة في القعدة."
@@ -149,6 +151,23 @@ quick_replies:
   # The payment buttons are built from payment.methods, plus this one:
   after_payment_methods:
     - ["عندي سؤال", "QUESTION"]
+  # «لسه مهتم؟»: sent once to people who went quiet, before Meta's 24-hour window closes
+  checkin:
+    - ["أيوه، لسه مهتم", "CHECKIN_YES"]
+    - ["مش دلوقتي", "CHECKIN_LATER"]
+    - ["لا، مش مهتم", "CHECKIN_NO"]
+  # After «لا، مش مهتم». The answers are saved as lost_reason (and in /admin/export.csv) to learn from.
+  lost_reason:
+    - ["السعر", "WHY_PRICE"]
+    - ["مش وقته", "WHY_TIME"]
+    - ["لقيت كورس تاني", "WHY_OTHER_COURSE"]
+    - ["مش محتاج إيطالي", "WHY_NO_NEED"]
+    - ["سبب تاني", "WHY_OTHER"]
+  # «فكرني» without a time
+  remind_when:
+    - ["كمان ساعة", "REMIND_1H"]
+    - ["بالليل", "REMIND_EVENING"]
+    - ["بكرة الصبح", "REMIND_TOMORROW"]
 
 templates:
   first_reply: |-
@@ -158,19 +177,21 @@ templates:
     عشان أقولك تبدأ منين: حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟
   # Added to the price card when the first message was Meta's «هل يمكنني الحصول على دروس إيطالي أونلاين كل يوم؟»
   daily_line: |-
-    ولو عايز أكتر من حصة في الأسبوع، فيه حصص برايفت أونلاين لحد 3 مرات في الأسبوع، الحصة {private_price} جنيه، والجروب بيرد يومياً.
+    ولو عايز أكتر من حصة في الأسبوع، فيه حصص برايفت أونلاين على Google Classroom لحد 3 مرات في الأسبوع، الحصة {private_price} جنيه، والجروب بيرد يومياً.
   offline_card: |-
-    الحصص الأوفلاين في السنتر في {offline_place}: الحصة {offline_length} بـ{offline_price} جنيه، شاملة {offline_includes}.
+    الحصص الأوفلاين في السنتر في {offline_place}، للكبار وطلاب المدارس: الحصة {offline_length} بـ{offline_price} جنيه، شاملة {offline_includes}.
     ولو أسهل لحضرتك، فيه كمان الكتاب مع 4 حصص أونلاين بـ{a2_price} جنيه.
     عشان نبعتلك مواعيد السنتر: ابعتلي اسم الطالب وسنه ورقم الواتساب.
   offline_got_details: |-
     تمام، وصلت البيانات. حد من الفريق هيبعتلك مواعيد السنتر على واتساب النهارده.
   offline_got_details_closed: |-
     تمام، وصلت البيانات. الفريق هيبعتلك مواعيد السنتر على واتساب أول ما نفتح الساعة {hours_start}.
+  # Sent with a button under it that opens links.placement_test_url, so the long address isn't shown.
   test_link: |-
-    عشان ما نخمنش: اختبار تحديد المستوى مجاني، {test_minutes} دقيقة، أونلاين:
-    {test_url}
+    عشان ما نخمنش: اختبار تحديد المستوى المكتوب مجاني، {test_minutes} دقيقة، أونلاين. اضغط على الزرار تحت.
     أول ما تخلصه ابعتلي كلمة "خلصت" هنا، وأقولك تبدأ بـA1 ولا A2.
+  data_deleted: |-
+    تمام، اتمسحت المحادثة دي وبياناتها من عندنا. لو كلمتنا تاني هنبدأ من الأول.
   test_done: |-
     تمام. Prof. Marco هيراجع النتيجة ونقولك تبدأ بـA1 ولا A2.
   # {when} is filled by the code, e.g. "بكرة الساعة 11 الصبح".
@@ -239,7 +260,29 @@ templates:
     عجبتك الصفحات؟ لو حابب نبدأ، تحب تدفع بـ{method_1} ولا {method_2}؟
   followup_1_awaiting_payment: |-
     بفكرك بس: {price} جنيه على {method}، والكتاب يوصلك أول ما تبعت صورة التحويل. فيه حاجة واقفة قدامك؟
-  followup_2: |-
-    قررت تأجل الإيطالي شوية؟
+  # Replaces the old «قررت تأجل الإيطالي شوية؟». Sent with the "checkin" buttons; timing: FOLLOWUP_2_MINUTES.
+  checkin: |-
+    لسه حابب تبدأ الإيطالي مع Prof. Marco؟
+  checkin_yes: |-
+    حلو جداً.
+  checkin_later: |-
+    تمام، مفيش مشكلة. أول ما تحب تبدأ ابعتلنا كلمة «جاهز» هنا ونكمل من مكان ما وقفنا.
+  checkin_ask_reason: |-
+    ولا يهمك. ممكن أعرف السبب؟ ده بيساعدنا نتحسن.
+  lost_ask_words: |-
+    اكتبلنا السبب في كلمتين لو مش هيضايقك.
+  lost_price: |-
+    متشكرين إنك قولتلنا. حد من الفريق هيكلمك بنفسه.
+  lost_thanks: |-
+    متشكرين جداً إنك قولتلنا. لو غيرت رأيك في أي وقت، ابعتلنا هنا.
+  # «فكرني بعد ساعة» / «tfakarny ba3d 15 min». {when} is filled by the code, e.g. "كمان ساعة".
+  reminder_ack: |-
+    تمام، هفكرك {when}.
+  reminder_ask_when: |-
+    أكيد. تحب أفكرك إمتى؟
+  reminder_test: |-
+    زي ما طلبت، بفكرك باختبار تحديد المستوى ({test_minutes} دقيقة). اضغط على الزرار تحت، وأول ما تخلصه ابعتلي «خلصت».
+  reminder_general: |-
+    زي ما طلبت، بفكرك. تحب نكمل من مكان ما وقفنا؟
   comment_public_reply: |-
     بعتنالك التفاصيل في رسالة.

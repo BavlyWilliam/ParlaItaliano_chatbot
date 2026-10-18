@@ -4,13 +4,15 @@ Meta has to reach the bot at a public **https** address, day and night. Three re
 
 | Option | Good for | Cost | Main risk |
 | --- | --- | --- | --- |
-| **A. Your PC + ngrok** | the 7-day test | free | the PC sleeps or loses internet, and replies stop |
-| **B. A small Linux server (VPS)** | after the test | a few dollars a month | you maintain it |
-| C. Oracle Cloud Always Free | trying a free server | free | idle machines can be reclaimed |
+| **A. Your PC + ngrok** | testing | free | the PC sleeps or loses internet, and replies stop |
+| **C. Oracle Cloud Always Free + ngrok** | running 24/7 for free | free (card needed to sign up) | Oracle can reclaim a machine it sees as idle; keep backups |
+| B. A small Linux server (VPS) | if Oracle doesn't work out | a few dollars a month | you maintain it |
 
-Google Cloud Run's free tier (2 million requests a month) doesn't fit as-is: the bot keeps its data in a local
-SQLite file and runs a timer for follow-ups, and Cloud Run instances are short-lived. It would need an external
-database and an always-on instance first.
+Free hosts that **don't** fit (checked 19 Oct 2026):
+- **Render free:** sleeps after 15 minutes without traffic, takes about a minute to wake, and loses the local disk on
+  every restart or sleep. The chats, follow-ups and reminders live in that disk (`data/bot.sqlite3`).
+- **Google Cloud's free e2-micro:** always on, but its public IPv4 address is billed (about $3.65 a month).
+- **Google Cloud Run:** needs an external database and a scheduler for the follow-up timer first.
 
 ## A. Your PC + ngrok (recommended for the test week)
 
@@ -92,12 +94,67 @@ curl https://bot.your-domain.com/health
 
 Run one instance only: the database is a single SQLite file.
 
-## C. Oracle Cloud Always Free
+## C. Oracle Cloud Always Free + ngrok (recommended free 24/7 option)
 
-Oracle's Always Free Arm allowance is now 2 OCPUs and 12 GB of memory in total (cut in June 2026). Oracle
-reclaims Always Free machines that look idle: under 20% CPU, network and memory use (95th percentile) over
-7 days. A chat bot is idle most of the time, so this is a real risk. Keep a backup of `data/` and `.env` if
-you try it.
+What's free (Oracle docs, checked 19 Oct 2026): Arm (Ampere A1) machines up to 2 OCPUs and 12 GB of memory in
+total, 200 GB of disk, 10 TB of outbound traffic a month. The Meta settings don't change: ngrok on the server uses
+the same dev domain as your PC.
+
+**The idle rule.** Oracle reclaims an Always Free machine when, over 7 days, CPU use (95th percentile) is under
+20%, network use is under 20% **and**, on Arm machines, memory use is under 20%. All three must be true. A chat
+bot uses little CPU and network, so make the machine small (1 OCPU, 2 GB): Ubuntu, the bot and ngrok then use
+more than 20% of the memory. Check with `free -m` after a day. Keep the daily backup below anyway.
+
+1. **Sign up** at oracle.com/cloud/free. Oracle checks a debit or credit card (a temporary hold, refunded);
+   some Egyptian cards are refused, so try another if it fails. Pick the home region carefully: it can't be
+   changed, and Always Free machines must live there. A region near Egypt keeps replies fast.
+2. **Create the machine:** Compute → Instances → Create instance.
+   - Image: Canonical Ubuntu 24.04. Shape: Ampere → `VM.Standard.A1.Flex`, **1 OCPU, 2 GB** (it shows
+     "Always Free-eligible").
+   - Networking: keep the default, with a public IPv4 address.
+   - SSH keys: "Generate a key pair for me" and download the private key.
+   - "Out of capacity": try another availability domain, or again later.
+3. **Connect** from PowerShell on your PC: `ssh -i C:\path\to\key.key ubuntu@<public IP>`
+4. **Install** on the server:
+   ```bash
+   sudo apt update && sudo apt install -y python3-venv git
+   curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null \
+     && echo "deb https://ngrok-agent.s3.amazonaws.com buster main" | sudo tee /etc/apt/sources.list.d/ngrok.list \
+     && sudo apt update && sudo apt install -y ngrok
+   ngrok config add-authtoken <your ngrok token>
+   ```
+5. **Get the code.** The repo is private: on the server run `ssh-keygen -t ed25519 -f ~/.ssh/github -N ""`,
+   add `~/.ssh/github.pub` in GitHub → the repo → Settings → Deploy keys (read-only), then:
+   ```bash
+   GIT_SSH_COMMAND="ssh -i ~/.ssh/github" git clone git@github.com:BavlyWilliam/ParlaItaliano_chatbot.git ~/parla-sales-bot
+   cd ~/parla-sales-bot && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+   ```
+6. **Copy what git leaves out.** `.gitignore` keeps `.env`, the database, `business.yaml`, `examples.yaml`,
+   `playbook.md` and the sample pages out of GitHub. Stop the bot on your PC first, then from PowerShell in the
+   bot folder:
+   ```powershell
+   scp -i C:\path\to\key.key .env ubuntu@<public IP>:~/parla-sales-bot/
+   scp -i C:\path\to\key.key -r knowledge ubuntu@<public IP>:~/parla-sales-bot/
+   scp -i C:\path\to\key.key data\bot.sqlite3 ubuntu@<public IP>:~/parla-sales-bot/data/
+   ```
+7. **Run both as services** (they restart on their own after a crash or a reboot). **Stop ngrok on your PC
+   first**: the dev domain can only be online in one place.
+   ```bash
+   sudo cp ~/parla-sales-bot/deploy/parla-bot.service ~/parla-sales-bot/deploy/ngrok.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now parla-bot ngrok
+   curl -s localhost:8000/health
+   ```
+   Then open `https://<your dev domain>/health` in a browser (click through ngrok's warning page). Meta's
+   callback URL stays as it is.
+8. **Daily backup** of the chats (keeps the last 7 days): `crontab -e`, add
+   `0 4 * * * cp ~/parla-sales-bot/data/bot.sqlite3 ~/backup-$(date +\%a).sqlite3` (one file per weekday). Copy
+   one to your PC now and then with `scp`.
+
+**Day to day:**
+- Logs: `journalctl -u parla-bot -f`
+- After changing code on GitHub: `cd ~/parla-sales-bot && GIT_SSH_COMMAND="ssh -i ~/.ssh/github" git pull && sudo systemctl restart parla-bot`
+- After changing `knowledge/` on your PC: `scp` the file again, then `sudo systemctl restart parla-bot`
+- Admin page and playground: `https://<your dev domain>/admin`, with your `ADMIN_TOKEN`
 
 ## Running a local model with Ollama (optional)
 
@@ -123,4 +180,8 @@ Everything that matters is `knowledge/` (in git), `.env` (keep a private copy) a
 - Ollama OpenAI compatibility: https://docs.ollama.com/api/openai-compatibility
 - Meta webhook retries: https://developers.facebook.com/docs/messenger-platform/webhooks
 
-Checked on 3 October 2026.
+- Oracle Always Free resources and the idle rule: https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm
+- ngrok agent install (Linux): https://ngrok.com/docs/share-localhost/quickstart
+- Render free tier: https://render.com/docs/free
+
+Checked on 3 October 2026; hosting options rechecked on 19 October 2026.

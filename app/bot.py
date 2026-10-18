@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import intents
@@ -41,6 +41,17 @@ REASON_PAYLOADS = {
     "REASON_OTHER": "other",
 }
 SILENT_STAGES = {"payment_claimed", "paid"}
+# «لسه مهتم؟» (sent once, inside Meta's 24-hour window, to people who went quiet) and the reasons behind a no
+CHECKIN_PAYLOADS = {"CHECKIN_YES": "yes", "CHECKIN_LATER": "later", "CHECKIN_NO": "no"}
+LOST_PAYLOADS = {"WHY_PRICE": "price", "WHY_TIME": "time", "WHY_OTHER_COURSE": "other_course",
+                 "WHY_NO_NEED": "no_need", "WHY_OTHER": "other"}
+LOST_REASONS = {"price", "time", "other_course", "no_need"}
+# «فكرني» with no time: the buttons they can pick
+REMIND_PAYLOADS = {
+    "REMIND_1H": lambda now: (now + timedelta(hours=1), "كمان ساعة"),
+    "REMIND_EVENING": lambda now: intents.promise_time({"evening"}, now),
+    "REMIND_TOMORROW": lambda now: intents.promise_time({"tomorrow", "morning"}, now),
+}
 SHARE_KINDS = {"fallback", "share", "template"}  # a shared post or link: read it like a text message
 PLACEHOLDERS = tuple(v for v in PLACEHOLDER.values() if v)
 UNFILLED_RE = re.compile(r"\{[a-z_0-9]+\}")  # a template key that business.yaml doesn't define
@@ -57,6 +68,9 @@ class Bot:
         self.notifier = notifier
         self.tz = ZoneInfo(business.hours.get("timezone", "Africa/Cairo"))
         self._locks: dict[str, asyncio.Lock] = {}
+        self._ai_pending: dict[str, int] = {}  # psid -> number of the latest message waiting for an AI reply
+        self._ai_seq = 0
+        self._tasks: set[asyncio.Task] = set()
 
     def reload(self, business: Business) -> None:
         """Use freshly loaded knowledge files without restarting."""
@@ -182,10 +196,33 @@ class Bot:
                                   referral: dict | None = None) -> None:
         lock = self._locks.setdefault(psid, asyncio.Lock())
         async with lock:
-            await self._on_customer_message(psid, text, payload, attachments, referral)
+            needs_ai = await self._on_customer_message(psid, text, payload, attachments, referral)
+        if not needs_ai:
+            return
+        self._ai_seq += 1
+        seq = self._ai_pending[psid] = self._ai_seq
+        if self.s.ai_wait_seconds <= 0:
+            await self._ai_after_wait(psid, seq, lock)
+            return
+        task = asyncio.create_task(self._ai_after_wait(psid, seq, lock))  # don't hold up other chats
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _ai_after_wait(self, psid: str, seq: int, lock: asyncio.Lock) -> None:
+        """People often send 2-3 short messages in a row. Wait a few seconds: if another message that needs the
+        AI comes in, only the last one is answered, with all of them in view. One AI call instead of three."""
+        if self.s.ai_wait_seconds > 0:
+            await self.messenger.typing(psid)
+            await asyncio.sleep(self.s.ai_wait_seconds)
+        async with lock:
+            if self._ai_pending.get(psid) != seq:
+                return  # a newer message took over and will answer this one too
+            self._ai_pending.pop(psid, None)
+            await self._ask_brain(psid)
 
     async def _on_customer_message(self, psid: str, text: str, payload: str | None, attachments: list,
-                                   referral: dict | None) -> None:
+                                   referral: dict | None) -> bool:
+        """Handles everything the code can answer. Returns True when the AI should write the reply."""
         now = time.time()
         conv = self.store.get_or_create(psid, source="ad" if referral else "page")
         self._undo_automation_pause(psid, now, text, referral)
@@ -207,6 +244,9 @@ class Bot:
         if cell:
             await self._label(psid, cell)
         conv = self.store.get(psid) or conv
+        if text and intents.wants_data_deleted(text):
+            await self._forget(psid, conv)
+            return
         paying = bool(conv.get("payment_sent_at") or conv.get("screenshot_at"))
         signal = intents.payment_signal(text, paying) if text and not payload else None
 
@@ -231,12 +271,29 @@ class Bot:
             await self._on_payment_signal(psid, conv, signal)
             return
         if text and await self._route_text(psid, conv, text):
-            return
-        await self._ask_brain(psid)
+            return False
+        if intents.is_courtesy(text) and not self._bot_asked_question(psid):
+            self.store.event(psid, "courtesy_no_reply", {})  # «ok» / «شكرا» after a statement needs no AI reply
+            return False
+        return True
+
+    def _bot_asked_question(self, psid: str) -> bool:
+        last = next((h["text"] for h in reversed(self.store.history(psid, 4)) if h["role"] == "bot"), "")
+        return last.rstrip().endswith(("؟", "?"))
 
     async def _route_text(self, psid: str, conv: dict, text: str) -> bool:
         """Fixed answers for what the week of 11-17 Oct showed people ask most. True if it answered."""
         stage = conv.get("stage") or "new"
+        if stage == "lost_reason_pending":
+            await self._on_lost_reason(psid, text[:200])
+            return True
+        if intents.wants_human(text):
+            await self._handoff(psid, "asked to talk to a person")
+            return True
+        remind = intents.reminder_request(text, datetime.fromtimestamp(time.time(), self.tz))
+        if remind is not None:
+            await self._on_reminder_request(psid, conv, remind)
+            return True
         if conv.get("payment_sent_at") and not conv.get("screenshot_at"):
             promise = intents.promise_to_pay(text, asked_when=stage == "awaiting_payment" and not conv.get("promise_at"))
             if promise:
@@ -260,6 +317,9 @@ class Bot:
         if "test" in topics and stage in {"new", "qualifying_level", "qualifying_reason", "matching"} \
                 and not topics & {"price"}:
             await self._send_test(psid)
+            return True
+        if intents.asks_for_link(text) and stage not in PAYING_STAGES and self._test_was_offered(psid):
+            await self._send_test(psid)  # «فين اللينك؟» right after the test came up: send it, don't promise it
             return True
         if stage == "new" and (topics or self._looks_like_opener(text)):
             await self._first_reply(psid, daily="daily" in topics)
@@ -285,6 +345,16 @@ class Bot:
         self.store.kv_set(f"card_at:{psid}", f"{time.time()}")
         self.store.update(psid, stage="qualifying_level", product="a2")
 
+    async def _forget(self, psid: str, conv: dict) -> None:
+        """«احذف بياناتي»: confirm, delete everything about them, and tell the team (the Desk has their name)."""
+        bought = bool(conv.get("screenshot_at") or conv.get("paid_at") or conv.get("payment_sent_at"))
+        await self.messenger.send_text(psid, self.biz.text("data_deleted"))  # not stored: it would undo the delete
+        lead = self._lead(psid)
+        self.store.forget(psid)
+        await self.notifier.alert(f"DELETE: {lead} asked to delete their data. The bot's copy is gone; "
+                                  f"remove them from the Desk too" + (" (keep the payment row without the name)."
+                                                                       if bought else "."))
+
     async def _offline_card(self, psid: str) -> None:
         await self._say(psid, self.biz.text("offline_card"))
         self.store.update(psid, stage="offline_lead")
@@ -296,11 +366,19 @@ class Bot:
         await self._handoff(psid, "OFFLINE: the student's name, age and WhatsApp number came in. "
                                   "Send the centre schedule on WhatsApp", say=False)
 
+    def _test_was_offered(self, psid: str) -> bool:
+        """True if one of the bot's last two messages talked about the level test."""
+        recent = [h["text"] for h in self.store.history(psid, 6) if h["role"] == "bot"][-2:]
+        return any("اختبار" in t for t in recent)
+
     async def _send_test(self, psid: str) -> None:
         if not self.biz.placement_test_url:
             await self._handoff(psid, "wants the free level test; links.placement_test_url is empty. Send the link")
             return
-        await self._say(psid, self.biz.text("test_link"))
+        sent = await self._say_link(psid, self.biz.text("test_link"), self.biz.placement_test_button,
+                                    self.biz.placement_test_url)
+        if not sent:
+            return
         self.store.kv_set(f"test_sent:{psid}", f"{time.time()}")
         if ((self.store.get(psid) or {}).get("stage") or "new") == "new":
             self.store.update(psid, stage="qualifying_level")
@@ -352,8 +430,88 @@ class Bot:
             await self._say(psid, self.biz.text("question_prompt"))
         elif payload == "NOT_NOW":
             await self._say(psid, self.biz.text("not_now"))
+        elif payload in CHECKIN_PAYLOADS:
+            await self._on_checkin(psid, conv, CHECKIN_PAYLOADS[payload])
+        elif payload in LOST_PAYLOADS:
+            await self._on_lost_reason(psid, LOST_PAYLOADS[payload])
+        elif payload in REMIND_PAYLOADS:
+            at, said = REMIND_PAYLOADS[payload](datetime.fromtimestamp(time.time(), self.tz))
+            await self._on_reminder_request(psid, conv, {"at": at, "said": said})
         else:  # unknown payload: let the model read the button title as text
             await self._ask_brain(psid)
+
+    # ------------------------------------------------------------------ «لسه مهتم؟» and why not
+    async def _on_checkin(self, psid: str, conv: dict, answer: str) -> None:
+        self.store.update(psid, checkin=answer, followups_sent=3)
+        self.store.event(psid, "checkin_answer", {"answer": answer})
+        if answer == "yes":
+            text, buttons = self._followup_1(self.store.get(psid) or conv)  # the next step from where they stopped
+            await self._say(psid, self.biz.text("checkin_yes") + "\n" + text, buttons)
+        elif answer == "later":
+            await self._say(psid, self.biz.text("checkin_later"))
+        else:
+            await self._say(psid, self.biz.text("checkin_ask_reason"), self.biz.quick_replies("lost_reason"))
+
+    async def _on_lost_reason(self, psid: str, reason: str) -> None:
+        """reason: price | time | other_course | no_need | other (then their words come next) | their words."""
+        if reason == "other":
+            self.store.update(psid, stage="lost_reason_pending")
+            await self._say(psid, self.biz.text("lost_ask_words"))
+            return
+        self.store.update(psid, stage="lost", lost_reason=reason, followups_sent=3)
+        self.store.event(psid, "lost", {"reason": reason if reason in LOST_REASONS else "own words"})
+        await self._label(psid, "Lost")
+        if reason == "price":  # the one reason a person can still do something about
+            await self._say(psid, self.biz.text("lost_price"))
+            await self._handoff(psid, "LOST? said the price is the reason. Worth a personal message", say=False)
+            return
+        await self._say(psid, self.biz.text("lost_thanks"))
+        await self.notifier.alert(f"LOST: {self._lead(psid)} isn't interested. Reason: {reason}")
+
+    # ------------------------------------------------------------------ «فكرني بعد ساعة»
+    async def _on_reminder_request(self, psid: str, conv: dict, remind: dict) -> None:
+        if remind.get("at") is None:
+            await self._say(psid, self.biz.text("reminder_ask_when"), self.biz.quick_replies("remind_when"))
+            return
+        at, said = remind["at"].timestamp(), remind.get("said") or ""
+        note = self._reminder_topic(psid, conv)
+        if at - time.time() > 23 * 3600:
+            # Past Meta's 24-hour window the bot can't write first; a person can, from the inbox, for 7 days.
+            await self._say(psid, self.biz.text("reminder_ack", when=said))
+            await self.notifier.alert(f"REMIND: {self._lead(psid)} asked to be reminded {said} about {note}. That's "
+                                      f"past the bot's 24-hour window: message them by hand then, from the inbox.")
+            return
+        self.store.update(psid, remind_at=at, remind_note=note)
+        self.store.event(psid, "reminder_set", {"in_minutes": int((at - time.time()) / 60), "about": note})
+        await self._say(psid, self.biz.text("reminder_ack", when=said))
+
+    def _reminder_topic(self, psid: str, conv: dict) -> str:
+        if conv.get("payment_sent_at") and not conv.get("screenshot_at"):
+            return "payment"
+        if self.store.kv_get(f"test_sent:{psid}") or self._test_was_offered(psid):
+            return "test"
+        return "general"
+
+    async def _reminder_due(self, conv: dict, now: float) -> int:
+        """At the time they asked for (even outside team hours: they chose it). Once."""
+        psid = conv["psid"]
+        self.store.update(psid, remind_at=None)
+        owned = conv.get("person_owns") or (conv.get("paused_until") or 0) > now
+        if owned or now - (conv.get("last_customer_at") or 0) > 23.5 * 3600 or self.store.kv_get("paused") == "1":
+            await self.notifier.alert(f"REMIND: {self._lead(psid)} asked for a reminder about "
+                                      f"{conv.get('remind_note') or 'the course'} now. Send it by hand from the inbox.")
+            return 0
+        note = conv.get("remind_note") or "general"
+        if note == "test" and self.biz.placement_test_url:
+            await self._say_link(psid, self.biz.text("reminder_test"), self.biz.placement_test_button,
+                                 self.biz.placement_test_url)
+        elif note == "payment":
+            await self._say(psid, self.biz.payment_text("promise_reminder", conv.get("product"),
+                                                        int(conv.get("pay_method") or 1)), messaging_type="UPDATE")
+        else:
+            await self._say(psid, self.biz.text("reminder_general"), messaging_type="UPDATE")
+        self.store.event(psid, "reminder_sent", {"about": note})
+        return 1
 
     async def _send_samples(self, psid: str, product: str) -> None:
         pages = self.biz.sample_pages("a1" if product in {"a1", "bundle"} else "a2")
@@ -416,6 +574,14 @@ class Bot:
     # ------------------------------------------------------------------ AI step
     async def _ask_brain(self, psid: str) -> None:
         conv = self.store.get(psid) or {}
+        today = datetime.fromtimestamp(time.time(), self.tz).strftime("%Y-%m-%d")
+        key = f"ai_chat:{today}:{psid}"
+        used = int(self.store.kv_get(key) or 0)
+        if self.s.ai_per_chat_per_day and used >= self.s.ai_per_chat_per_day:
+            # One chat shouldn't eat the free daily allowance meant for everyone: a person continues.
+            await self._handoff(psid, f"{used} AI replies today in this chat; please continue by hand")
+            return
+        self.store.kv_set(key, str(used + 1))
         await self.messenger.typing(psid)
         history = self.store.history(psid, self.s.history_messages)
         decision: Decision = await self.brain.decide(conv, history)
@@ -423,6 +589,7 @@ class Bot:
             "provider": decision.provider, "action": decision.action, "stage": decision.stage,
             "blocked": decision.blocked, "fixes": decision.fixes,
         })
+        await self._warn_ai_allowance(today)
         latest = self.store.get(psid) or conv  # a person may have replied while the model was writing
         if (latest.get("paused_until") or 0) > time.time() or self.store.kv_get("paused") == "1":
             self.store.event(psid, "reply_dropped", {"why": "a person took over while the model was writing"})
@@ -456,15 +623,25 @@ class Bot:
                 await self._say(psid, decision.reply)
             await self._handoff(psid, decision.note or "model asked for a person")
             return
-        if decision.reply and decision.action != "send_payment_steps":
+        if decision.reply and decision.action not in {"send_payment_steps", "send_test"}:
             await self._say(psid, decision.reply)
-        if decision.action == "send_samples":
+        if decision.action == "send_test":
+            await self._send_test(psid)  # the test text and its link button come from business.yaml
+        elif decision.action == "send_samples":
             await self._send_samples(psid, (self.store.get(psid) or {}).get("product") or "a2")
         elif decision.action == "send_payment_steps":
             text = next((h["text"] for h in reversed(history) if h["role"] == "customer"), "")
             await self._payment_steps_for(psid, conv, text)
         elif decision.action == "notify_human":
             await self.notifier.alert(f"{self._lead(psid)}: {decision.note or 'needs attention'}")
+
+    async def _warn_ai_allowance(self, today: str) -> None:
+        if self.brain.router.share_used() < 0.8 or self.store.kv_get("ai_warned") == today:
+            return
+        self.store.kv_set("ai_warned", today)
+        usage = ", ".join(f"{n} {u['used']}/{u['limit']}" for n, u in self.brain.router.usage().items())
+        await self.notifier.alert(f"AI: 80% of today's free AI replies are used ({usage}). When they run out, "
+                                  f"new questions go to a person until midnight.")
 
     async def _payment_steps_for(self, psid: str, conv: dict, text: str) -> None:
         """The AI says they want to pay. Send the details of the method they named, or ask which one."""
@@ -510,11 +687,13 @@ class Bot:
 
     async def _followup_one(self, conv: dict, now: float) -> int:
         psid = conv["psid"]
+        if conv.get("remind_at") and now >= conv["remind_at"]:
+            return await self._reminder_due(conv, now)
         if conv.get("promise_at"):
             return await self._promise_due(conv, now)
         if conv.get("person_owns") or (conv.get("paused_until") or 0) > now:
             return 0
-        if conv.get("stage") in {"new"} | SILENT_STAGES:
+        if conv.get("stage") in {"new", "lost", "lost_reason_pending"} | SILENT_STAGES or conv.get("checkin"):
             return 0
         last_c, last_b = conv.get("last_customer_at"), conv.get("last_bot_at")
         if not last_c or not last_b or last_b < last_c:
@@ -536,11 +715,23 @@ class Bot:
             self.store.update(psid, followups_sent=1)
             await self._say(psid, text, buttons, messaging_type="UPDATE")
             return 1
-        if done == 1 and since_customer >= self.s.followup_2_minutes * 60:
+        last_chance = self._last_in_hours_chance(now, last_c + 23.5 * 3600)
+        if done < 2 and now - last_b >= 3600 and (since_customer >= self.s.followup_2_minutes * 60 or last_chance):
+            # «لسه مهتم؟» with one-tap answers; a "no" asks why. The last message the bot may send unasked.
             self.store.update(psid, followups_sent=2)
-            await self._say(psid, self.biz.text("followup_2"), messaging_type="UPDATE")
+            self.store.event(psid, "checkin_sent", {"hours_quiet": round(since_customer / 3600, 1)})
+            await self._say(psid, self.biz.text("checkin"), self.biz.quick_replies("checkin"), messaging_type="UPDATE")
             return 1
         return 0
+
+    def _last_in_hours_chance(self, now: float, window_closes: float) -> bool:
+        """True if, after the next half hour, there's no time inside team hours before Meta's window closes."""
+        t = now + 1800
+        while t < window_closes:
+            if self.within_hours(t):
+                return False
+            t += 1800
+        return True
 
     async def _promise_due(self, conv: dict, now: float) -> int:
         """Nothing before the time they chose; at that time, the amount and the details, once."""
@@ -609,6 +800,17 @@ class Bot:
         await self.messenger.send_text(psid, text, quick_replies, messaging_type)
         self.store.add_message(psid, "bot", text)
         self.store.update(psid, last_bot_at=time.time(), last_buttons=json.dumps(quick_replies or [], ensure_ascii=False))
+        return True
+
+    async def _say_link(self, psid: str, text: str, title: str, url: str) -> bool:
+        """A message with one named button that opens url. The customer sees the label, not the long address."""
+        if not text or not url:
+            return False
+        if self.s.live_mode and (any(p in text for p in PLACEHOLDERS) or UNFILLED_RE.search(text)):
+            return await self._say(psid, text)  # the same hold-back and alert as any message with a blank
+        await self.messenger.send_link(psid, text, title, url)
+        self.store.add_message(psid, "bot", f"{text}\n[{title[:20]}: {url}]")
+        self.store.update(psid, last_bot_at=time.time(), last_buttons="[]")
         return True
 
     def _typed_button(self, conv: dict, text: str) -> str | None:
