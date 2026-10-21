@@ -277,3 +277,53 @@ def test_checkin_goes_out_before_the_window_closes_at_night(bot):
         assert bot.messenger.sent[-1].text.startswith("لسه حابب")
 
     run(scenario())
+
+
+# ---------------------------------------------------------------------- 20 Oct: an ad burst must not hand chats over
+def test_minute_window_reports_the_wait():
+    from app.llm import MinuteWindow
+    w = MinuteWindow(2)
+    assert w.wait_seconds() == 0
+    assert w.try_take() and w.try_take() and not w.try_take()
+    assert 59 < w.wait_seconds() <= 60
+
+
+def test_a_short_rate_limit_is_waited_out_not_handed_to_a_person(settings):
+    from app.llm import RateLimited
+    bot = new_bot(settings, ai_max_wait_seconds=10)
+
+    class BusyOnce(MockProvider):
+        tries = 0
+
+        async def complete(self, messages, temperature, max_tokens):
+            BusyOnce.tries += 1
+            if BusyOnce.tries == 1:
+                raise RateLimited(retry_after=0.1)  # what a 429 from Gemini becomes
+            return json.dumps({"reply": "الحصص يوم السبت الساعة 12.", "action": "none"}, ensure_ascii=False)
+
+    async def scenario():
+        await bot.on_customer_message("b1", PRICE_Q, None, [])
+        bot.brain.router.providers = [BusyOnce()]
+        started = time.monotonic()
+        await bot.on_customer_message("b1", "الحصص امتى؟", None, [])
+        assert time.monotonic() - started >= 2  # it waited
+        assert BusyOnce.tries == 2
+        assert bot.messenger.sent[-1].text.startswith("الحصص يوم السبت")
+        assert not bot.store.get("b1")["person_owns"]
+
+    run(scenario())
+
+
+def test_out_of_daily_budget_hands_over_at_once(settings):
+    small = [dataclasses.replace(settings.providers[0], rpd=1)]
+    bot = new_bot(settings, providers=small, ai_max_wait_seconds=30)
+
+    async def scenario():
+        await bot.on_customer_message("b2", PRICE_Q, None, [])
+        await bot.on_customer_message("b2", "الحصص امتى؟", None, [])  # uses the only call of the day
+        started = time.monotonic()
+        await bot.on_customer_message("b2", "والجروب فيه كام؟", None, [])
+        assert time.monotonic() - started < 2  # no point waiting for midnight
+        assert bot.store.get("b2")["person_owns"] == 1
+
+    run(scenario())

@@ -48,6 +48,13 @@ class MinuteWindow:
         self.calls.append(now)
         return True
 
+    def wait_seconds(self) -> float:
+        """How long until a call fits in the window again (0 = now)."""
+        now = time.monotonic()
+        while self.calls and now - self.calls[0] > 60:
+            self.calls.popleft()
+        return 0.0 if len(self.calls) < self.rpm else max(0.0, 60 - (now - self.calls[0]))
+
 
 class DailyBudget:
     """Counts calls per Cairo calendar day, so a free tier's daily cap is never hit by surprise.
@@ -179,6 +186,14 @@ class LLMRouter:
     def usage(self) -> dict[str, dict[str, int]]:
         """Today's AI calls per provider against its daily budget."""
         return {p.name: {"used": p.budget.used(), "limit": p.budget.rpd} for p in self.providers}
+
+    def seconds_until_available(self) -> float | None:
+        """The shortest wait before some provider can take a call: its minute window or its cool-down after an
+        error. None when every provider has used its daily budget (waiting won't help until midnight)."""
+        now = time.monotonic()
+        waits = [max(p.window.wait_seconds(), p.cooling_until - now, 0.0)
+                 for p in self.providers if p.budget.used() < p.budget.rpd]
+        return min(waits) if waits else None
 
     def share_used(self) -> float:
         used = sum(p.budget.used() for p in self.providers)

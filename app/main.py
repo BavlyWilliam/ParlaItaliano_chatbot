@@ -62,7 +62,8 @@ def build_bot(settings: Settings, client: httpx.AsyncClient, store: Store | None
             else DryRunMessenger(echo=True)
         )
     brain = Brain(business, build_router(settings.providers, client, counter_store or store), settings.temperature,
-                  settings.max_output_tokens, settings.max_reply_chars, business.hours.get("timezone", "Africa/Cairo"))
+                  settings.max_output_tokens, settings.max_reply_chars, business.hours.get("timezone", "Africa/Cairo"),
+                  settings.ai_max_wait_seconds)
     notifier = Notifier(settings.telegram_bot_token, settings.telegram_chat_id, client)
     return Bot(settings, business, store, messenger, brain, notifier)
 

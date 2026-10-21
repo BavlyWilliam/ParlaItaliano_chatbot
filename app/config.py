@@ -19,14 +19,14 @@ PROVIDER_DEFAULTS: dict[str, dict] = {
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "model": "gemini-3.1-flash-lite",
-        "rpm": 10,
-        "rpd": 200,
+        "rpm": 25,      # free tier ~30 RPM for 3.1 Flash-Lite (AI Studio → Rate limit shows yours); a margin kept
+        "rpd": 1400,    # free tier ~1,500 RPD, reset at midnight Pacific (10-11 AM Cairo)
     },
-    "groq": {  # free plan: 30 RPM but only 8K tokens/min and 200K/day; one reply costs ~3K tokens
+    "groq": {  # free plan: 30 RPM but only 8K tokens/min and 200K tokens/day; one reply here costs ~4K tokens
         "base_url": "https://api.groq.com/openai/v1",
         "model": "openai/gpt-oss-120b",
         "rpm": 2,
-        "rpd": 60,
+        "rpd": 45,
         "reasoning_effort": "low",
     },
     "openrouter": {  # ":free" models: 20 RPM; 50/day, or 1000/day once 10 credits were ever bought
@@ -130,6 +130,7 @@ class Settings:
     # and hand a chat to a person after this many AI replies in one day (0 = no cap).
     ai_wait_seconds: float = 0.0
     ai_per_chat_per_day: int = 10
+    ai_max_wait_seconds: float = 45.0  # wait this long for a free AI slot before handing a chat to a person
     history_messages: int = 12
     temperature: float = 0.4
     max_output_tokens: int = 1000  # headroom for models that think before answering; replies stay short
@@ -190,6 +191,7 @@ def load_settings() -> Settings:
         max_reply_chars=_int("MAX_REPLY_CHARS", 500),
         ai_wait_seconds=_float("AI_WAIT_SECONDS", 5.0),
         ai_per_chat_per_day=_int("AI_PER_CHAT_PER_DAY", 10),
+        ai_max_wait_seconds=_float("AI_MAX_WAIT_SECONDS", 45.0),
         history_messages=_int("HISTORY_MESSAGES", 12),
         temperature=_float("LLM_TEMPERATURE", 0.4),
         max_output_tokens=_int("LLM_MAX_OUTPUT_TOKENS", 1000),

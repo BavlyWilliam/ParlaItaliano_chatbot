@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -61,13 +62,14 @@ def _pick(value, allowed: set[str]) -> str | None:
 
 class Brain:
     def __init__(self, business: Business, router: LLMRouter, temperature: float = 0.4,
-                 max_tokens: int = 600, max_chars: int = 500, tz: str = "Africa/Cairo"):
+                 max_tokens: int = 600, max_chars: int = 500, tz: str = "Africa/Cairo", max_wait: float = 45.0):
         self.business = business
         self.router = router
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.max_chars = max_chars
         self.tz = ZoneInfo(tz)
+        self.max_wait = max_wait
 
     def system_prompt(self, conv: dict, latest: str) -> str:
         values = self.business.values()
@@ -111,14 +113,24 @@ class Brain:
     async def decide(self, conv: dict, history: list[dict]) -> Decision:
         msgs = self.messages(conv, history)
         raw, provider = "", ""
-        for attempt in range(2):
+        # A burst of chats (an ad going live) can fill the free per-minute limit. Waiting up to max_wait seconds
+        # for a free slot beats handing the chat to a person for 12 hours. Out of daily budget: no waiting.
+        deadline = time.monotonic() + self.max_wait
+        attempt = 0
+        while True:
+            attempt += 1
             try:
                 raw, provider = await self.router.complete(msgs, self.temperature, self.max_tokens)
                 break
             except LLMError as exc:
-                log.warning("model call failed (attempt %s): %s", attempt + 1, exc)
-                if attempt == 0:
-                    await asyncio.sleep(2)
+                log.warning("model call failed (attempt %s): %s", attempt, exc)
+                wait = self.router.seconds_until_available()
+                if wait is None:
+                    break
+                wait = max(wait, 2.0) + 0.5
+                if time.monotonic() + wait > deadline:
+                    break
+                await asyncio.sleep(wait)
         if not provider:
             return Decision(reply="", action="handoff_human", note="no model available", provider="none")
 

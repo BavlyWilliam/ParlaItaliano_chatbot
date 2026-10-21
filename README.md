@@ -4,7 +4,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-webhook-009688?logo=fastapi&logoColor=white)
 ![Messenger](https://img.shields.io/badge/Meta-Messenger%20Platform-0866FF?logo=messenger&logoColor=white)
 ![Models](https://img.shields.io/badge/AI-Gemini%20%7C%20Groq%20%7C%20Ollama-8E75B2)
-![Tests](https://img.shields.io/badge/tests-182-2ea44f)
+![Tests](https://img.shields.io/badge/tests-185-2ea44f)
 ![Status](https://img.shields.io/badge/status-dry%20run%20until%20approved-orange)
 
 A Facebook Messenger sales assistant for the **Parla Italiano A2 (Egyptian Edition)** book. It answers the
@@ -186,7 +186,7 @@ free-text replies, inside a prompt that holds only verified facts, and every rep
 | `evals/personas.yaml` | 23 simulated customers for role-play tests, 6 of them from the real chats of 11–17 Oct |
 | `scripts/chat_cli.py` | Chat with the bot in a terminal |
 | `scripts/run_evals.py` | Run the simulated customers against the bot and write `evals/report.md` |
-| `tests/` | 182 tests (one skips where the sample images are absent): flow, payment phrasings, guardrail phrasings, echoes, comments, labels, follow-ups, router, webhook, admin, playground, review regressions, and the 17 Oct chat review |
+| `tests/` | 185 tests (one skips where the sample images are absent): flow, payment phrasings, guardrail phrasings, echoes, comments, labels, follow-ups, router, webhook, admin, playground, review regressions, and the 17 Oct chat review |
 | `docs/CHAT_REVIEW_2026-10-17.md` | What the week's chats showed, and the change each finding led to |
 
 ## Data model
@@ -249,7 +249,7 @@ python -m venv .venv
 # Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env            # Windows: copy .env.example .env
-python -m pytest -q             # 182 tests, about 15 seconds, no internet needed
+python -m pytest -q             # 185 tests, about 15 seconds, no internet needed
 ```
 
 Try it without any API key, with a canned stand-in for the AI:
@@ -386,7 +386,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 ## Tests
 
 ```bash
-python -m pytest -q                      # 182 offline tests
+python -m pytest -q                      # 185 offline tests
 python -m scripts.run_evals --mock       # plumbing check with a scripted customer
 python -m scripts.run_evals              # 17 role-plays with your real model (about 150-400 calls)
 python -m scripts.run_evals --only d2_haggler
