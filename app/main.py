@@ -37,6 +37,18 @@ PRIVACY_PATH = Path(__file__).resolve().parent.parent / "docs" / "privacy.html"
 COOKIE = "parla_admin"
 
 
+def keep_awake() -> bool:
+    """While the bot runs on a Windows PC, ask Windows not to sleep (the screen may still turn off).
+    A sleeping PC means no replies and, after about an hour of failed calls, a disabled Meta webhook."""
+    try:
+        import ctypes
+
+        es_continuous, es_system_required = 0x80000000, 0x00000001
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required))
+    except Exception:  # not Windows (a server never sleeps anyway)
+        return False
+
+
 class TryMessage(BaseModel):
     chat: str
     text: str = ""
@@ -101,6 +113,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if keep_awake():
+            log.info("Windows will stay awake while the bot runs")
         problems = config_problems(settings)
         client = httpx.AsyncClient()
         bot = build_bot(settings, client)
