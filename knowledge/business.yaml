@@ -4,6 +4,7 @@
 # Fill every value marked REQUIRED before you set LIVE_MODE=true.
 # The bot refuses to start in live mode while a REQUIRED value is empty.
 #
+# 24 Oct 2026: discovery flow added (templates opener ... followup_1_goal); the price card stays for OPENER_STYLE=price.
 # Last updated 17 Oct 2026 from the Messenger chats of 11-17 Oct (37 chats) and the decisions of 13 Oct
 # (sessions: groups of up to 8, every Saturday 12:00, 1 hour, on Google Classroom; shipping not included in 500).
 # Confirm anything marked CHECK with Marco before going live.
@@ -148,6 +149,10 @@ quick_replies:
   samples_a1:
     - ["ابعت صفحات A1", "SAMPLES_A1"]
     - ["عندي سؤال", "QUESTION"]
+  # The offer to someone who isn't sure of their level ends with the free test, not the sample pages.
+  test_offer:
+    - ["ابعت الاختبار", "SEND_TEST"]
+    - ["عندي سؤال", "QUESTION"]
   # The payment buttons are built from payment.methods, plus this one:
   after_payment_methods:
     - ["عندي سؤال", "QUESTION"]
@@ -170,6 +175,74 @@ quick_replies:
     - ["بكرة الصبح", "REMIND_TOMORROW"]
 
 templates:
+  # ---- Discovery flow (OPENER_STYLE=discovery, the default since 24 Oct 2026) --------------------------------
+  # Rapport and the customer's situation first, then the offer: Prof. Marco and the sessions, with the book as
+  # the tool. Moves from Never Split the Difference: an honest reason before a question, labels, a summary they
+  # can answer «بالظبط» to, "what" questions (never "why"), and no-oriented closes. Each step is one tap.
+  opener: |-
+    أهلاً بحضرتك في Parla Italiano مع Prof. Marco Ashraf.
+    قبل ما أقولك التفاصيل، عايز أفهم حضرتك الأول عشان أرشحلك اللي يناسبك فعلاً.
+    هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
+  # The first message asked the price. The promise is kept: a second price question gets price_card at once.
+  opener_price: |-
+    أهلاً بحضرتك في Parla Italiano مع Prof. Marco Ashraf.
+    أكيد هقولك التكلفة بالظبط. عندنا كذا اختيار حسب المستوى، فمش عايز أرشحلك حاجة مش مناسبة.
+    سؤال سريع: هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
+  ask_goal:
+    beginner: |-
+      حلو جداً. البداية من الصفر بتبقى أسهل بكتير لما يكون فيه حد ماشي معاك خطوة بخطوة.
+      وإيه اللي مخليك عايز تتعلم إيطالي دلوقتي؟
+    studying_a1: |-
+      حلو إنك بدأت قبل كده. ناس كتير بتبدأ وبتقف عند نقطة معينة، وده طبيعي جداً.
+      وإيه اللي مخليك عايز ترجع للإيطالي دلوقتي؟
+    finished_a1: |-
+      حلو إنك خلصت A1، دي أصعب خطوة.
+      وإيه اللي مخليك عايز تكمل دلوقتي؟
+  # «حاجة تانية»: their goal in their own words first; the AI sums it up and the code sends the offer.
+  ask_goal_other: |-
+    تمام. احكيلي في كلمتين: الإيطالي هيفرق معاك في إيه؟
+  # The offer, built from parts: summary (their level and goal, in one line) + offer_body + book line + price + close.
+  summary:
+    beginner: "يعني حضرتك هتبدأ من الصفر، وعايز الإيطالي{goal}."
+    studying_a1: "يعني حضرتك درست شوية قبل كده، وعايز ترجع للإيطالي{goal}."
+    finished_a1: "يعني حضرتك خلصت A1، وعايز تكمل{goal}."
+  goal:
+    work: " عشان الشغل"
+    study: " عشان الدراسة"
+    travel: " عشان السفر"
+    school: " عشان المدرسة"
+  offer_body: |-
+    اللي بنقدمه مش كتاب وبس: هتبقى مع Prof. Marco في مجموعة صغيرة ({group_max} بحد أقصى) أونلاين {session_slot}، وهو اللي بيتابعك خطوة بخطوة، وأي سؤال بين الحصص بترد عليه في جروب واتساب.
+  offer_book:
+    a1: "وكتاب A1 مشروح بالعامية المصرية ومعاه تسجيلات صوتية، تذاكر بيه بين الحصص."
+    a2: "وكتاب A2 بيكمل من مكان ما A1 بيخلص: 12 وحدة، وبعد كل وحدة امتحان قصير يوريك وصلت لفين."
+    unsure: "ولو مش متأكد تبدأ بـA1 ولا A2، فيه اختبار تحديد مستوى مجاني {test_minutes} دقيقة بيحدد ده، والسعر واحد في الحالتين."
+    bundle: "والكتابين A1 وA2 مشروحين بالعامية المصرية، و4 حصص لكل كتاب."
+  # Added after the A2 book line when the goal has its own unit (units 10 and 11).
+  offer_unit:
+    work: " وفيه وحدة كاملة عن الدراسة والشغل."
+    study: " وفيه وحدة كاملة عن الدراسة والشغل."
+    travel: " وفيه وحدة كاملة عن السفر."
+  offer_price: |-
+    الاشتراك: 4 حصص مع Prof. Marco + الكتاب + الجروب، بـ{price} جنيه.
+  offer_price_bundle: |-
+    الباقة: 8 حصص مع Prof. Marco + الكتابين + الجروب، بـ{price} جنيه.
+  offer_close: |-
+    يبقى غلط لو بعتلك صفحتين من الكتاب تشوف الشرح بنفسك؟
+  offer_close_test: |-
+    يبقى غلط لو بعتلك لينك الاختبار تعمله الأول؟
+  # A price question before the offer, after the opener: answered at once, then the pending question again.
+  price_card: |-
+    أكيد. الاشتراك: 4 حصص أونلاين مع Prof. Marco في مجموعة صغيرة ({session_slot}، {session_length}) + كتاب PDF مشروح بالعامية (A1 للمبتدئين أو A2 للي خلص A1) + جروب واتساب للأسئلة، بـ{a2_price} جنيه. والكتابين مع 8 حصص بـ{bundle_price} جنيه.
+  reask_level: |-
+    وعشان أعرف تبدأ منين: هتبدأ من الصفر، ولا درست قبل كده؟
+  reask_goal: |-
+    وعشان أرشحلك الأنسب: إيه اللي مخليك عايز تتعلم إيطالي؟
+  followup_1_level: |-
+    ولا يهمك لو كنت مشغول. لما يبقى عندك دقيقة قولي: هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
+  followup_1_goal: |-
+    ولا يهمك لو كنت مشغول. عشان أرشحلك الأنسب، لما يبقى عندك دقيقة قولي: إيه اللي مخليك عايز تتعلم إيطالي؟
+  # ---- Price-first flow (OPENER_STYLE=price, 17-23 Oct 2026) ----------------------------------------------
   first_reply: |-
     أهلاً بحضرتك في Parla Italiano مع Prof. Marco.
     الكتاب (A1 للمبتدئين أو A2 للي خلص A1) نسخة PDF + 4 حصص أونلاين مع Prof. Marco ({session_slot}، {session_length}، مجموعة {group_max} بحد أقصى) + جروب واتساب للأسئلة: {a2_price} جنيه.

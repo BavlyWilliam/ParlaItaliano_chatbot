@@ -4,12 +4,13 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-webhook-009688?logo=fastapi&logoColor=white)
 ![Messenger](https://img.shields.io/badge/Meta-Messenger%20Platform-0866FF?logo=messenger&logoColor=white)
 ![Models](https://img.shields.io/badge/AI-Gemini%20%7C%20Groq%20%7C%20Ollama-8E75B2)
-![Tests](https://img.shields.io/badge/tests-185-2ea44f)
+![Tests](https://img.shields.io/badge/tests-211-2ea44f)
 ![Status](https://img.shields.io/badge/status-dry%20run%20until%20approved-orange)
 
-A Facebook Messenger sales assistant for the **Parla Italiano A2 (Egyptian Edition)** book. It answers the
-price question at once, qualifies the buyer in two taps, matches the book to their reason, sends sample pages,
-closes with a payment choice, and hands the chat to a person the moment money or trust is on the line.
+A Facebook Messenger and Instagram sales assistant for **Parla Italiano** and Prof. Marco Ashraf. It builds
+rapport first, learns the buyer's level and goal in two taps, offers Prof. Marco's weekly sessions with the book
+as the tool, sends sample pages, closes with a payment choice, and hands the chat to a person the moment money
+or trust is on the line. A customer who asks the price twice gets it at once.
 
 It was built from an audit of the Page's real chats, and retuned on 17 Oct 2026 from a review of all 37 chats of
 11–17 October ([docs/CHAT_REVIEW_2026-10-17.md](docs/CHAT_REVIEW_2026-10-17.md)). The fixes for what went wrong there are in the design:
@@ -42,7 +43,10 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 ## Features
 
 **Selling**
-- Price card in the first reply (the ad asks for the price, so it gets answered), then one qualifying question.
+- Rapport first (since 24 Oct 2026): the opener greets, gives an honest reason, and asks the level in one tap;
+  then the goal in one tap; then the offer, led by Prof. Marco and the weekly sessions, with the book as the
+  tool and the price. A second price question is answered at once. `OPENER_STYLE=price` brings back the
+  17 Oct price card in the first reply.
 - Meta's suggested questions («كم سعر الدورة التدريبية؟», «ما هي الكتب…», «…كل يوم؟») are answered by code with
   no AI call. Two taps in a row get one card; "every day" adds the private-class line.
 - Beginner first: «هبدأ من الصفر» is the first button (8 of the 10 leads who said their level or named a book were beginners).
@@ -98,7 +102,7 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 - Playground: chat as a customer in your browser, with Arabic shown right-to-left, AI replies tagged, and the
   team alerts the chat would have triggered.
 - Optional: Business Suite labels kept in sync (C1..C5, Qualified, Price sent, Not qualified, Paid).
-- Optional: comment automation (one private reply with the price card, plus a short public reply).
+- Optional: comment automation (one private reply with the opener, plus a short public reply).
 - Telegram alerts to your phone, CSV export with hashed lead ids, 30-day message retention.
 
 **Models**
@@ -110,10 +114,11 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 
 ```mermaid
 flowchart TD
-    A[Customer taps the ad<br/>pre-filled: سعر كتاب A2 - C3] --> B[Price card + level buttons]
-    B -->|finished or studying A1| C[Reason buttons]
-    B -->|beginner| B1[Honest A1 offer + A1 pages button]
-    C --> D[Match line tied to the units<br/>+ 'would it be a bad idea if I sent two pages?']
+    A[Customer writes or taps the ad] --> B[Opener: rapport + honest reason<br/>+ level buttons]
+    B -->|asks the price again| B2[Price at once + the level question again]
+    B -->|taps a level| C[Label + 'what makes you want Italian now?'<br/>+ goal buttons]
+    C -->|taps a goal / types it| D[Summary in their words + offer:<br/>Prof. Marco, sessions, book, price<br/>+ 'would it be a bad idea if I sent two pages?']
+    C -->|not sure of the level| D2[Offer + 'would it be a bad idea<br/>if I sent the free test?']
     D -->|send pages| E[2 sample pages + payment choice buttons]
     D -->|has a question / types freely| AI[AI reply from the playbook]
     AI --> D
@@ -225,10 +230,9 @@ echoes, marks; phone numbers masked, ids hashed), `seen_mids` (Meta can deliver 
 ```mermaid
 stateDiagram-v2
     [*] --> new
-    new --> qualifying_level: price card
-    qualifying_level --> qualifying_reason: finished / studying A1
-    qualifying_level --> matching: beginner (A1)
-    qualifying_reason --> matching: reason
+    new --> qualifying_level: opener (rapport + level question)
+    qualifying_level --> qualifying_reason: level (beginner = A1)
+    qualifying_reason --> matching: goal, then the offer with the price
     matching --> closing: pages sent
     closing --> awaiting_payment: method picked
     awaiting_payment --> payment_claimed: screenshot
@@ -374,7 +378,8 @@ All settings are environment variables; `.env.example` lists every one with a co
 | `LIVE_MODE` | `false` | `true` sends real replies; refuses to start while anything required is blank |
 | `META_VERIFY_TOKEN`, `META_APP_SECRET`, `META_APP_ID`, `META_PAGE_ID`, `META_PAGE_ACCESS_TOKEN` | | Meta connection |
 | `HUMAN_PAUSE_HOURS` | `12` | Quiet time after a person replies from the inbox |
-| `FOLLOWUP_1_MINUTES` / `FOLLOWUP_2_MINUTES` | `120` / `1200` | Follow-up timing |
+| `FOLLOWUP_1_MINUTES` / `FOLLOWUP_2_MINUTES` | `120` / `1200` | Follow-up timing (sent only inside team hours, 10:00-22:00) |
+| `OPENER_STYLE` | `discovery` | `discovery`: rapport, level, goal, then the offer. `price`: the price card in the first reply |
 | `UNANSWERED_ALERT_MINUTES` | `15` | Alert when a customer waits this long |
 | `AUTOMATION_ECHO_SECONDS` / `ECHO_IGNORE_APP_IDS` | `15` / empty | Telling Meta's automations from a person |
 | `AD_CELLS` | empty | Optional `ad_id:C1,ad_id:C2,...`; attributes a chat to its ad even if the customer deletes the pre-filled text |

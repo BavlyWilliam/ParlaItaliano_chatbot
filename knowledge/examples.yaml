@@ -2,16 +2,26 @@
 # The bot picks 2 per reply: one matching the ad's cell code, one matching words in the latest message.
 # {a2_price}, {a1_price}, {method_1}, {method_2} are filled from business.yaml at runtime.
 # Lines marked "bot" in early turns are the fixed templates; the AI writes the "assistant" style lines.
+# An "action" line is what the code does next (send_offer sends the offer with Prof. Marco, the sessions and the price).
 
 examples:
-  - id: o1_price_first
+  - id: o1_discovery_typed
     cells: []
-    triggers: ["كم سعر", "سعر الدورة", "بكام", "تكلفة", "تمن الكورس", "سعر الكورس", "ما هي الكتب"]
+    triggers: ["كم سعر", "سعر الدورة", "بكام", "تكلفة", "تمن الكورس", "سعر الكورس", "درست شوية", "في الكلية"]
     turns:
-      - customer: "كم سعر الدورة التدريبية؟"
-      - assistant: "الكتاب (A1 أو A2) + 4 حصص أونلاين مع Prof. Marco + جروب واتساب: {a2_price} جنيه، والكتابين مع 8 حصص: 600 جنيه. عشان أقولك تبدأ منين: حضرتك بتبدأ من الصفر ولا درست إيطالي قبل كده؟"
-      - customer: "درست شوية في الكلية"
-      - assistant: "حلو. عشان ما نخمنش، فيه اختبار تحديد مستوى مجاني 20 دقيقة، وبعده نقولك A1 ولا A2. يبقى غلط لو بعتهولك دلوقتي؟"
+      - customer: "درست شوية في الكلية بس نسيت أغلبه"
+      - assistant: "حلو إنك بدأت قبل كده، والنسيان بعد فترة طبيعي جداً، الأساس بيرجع بسرعة. وإيه اللي مخليك عايز ترجع للإيطالي دلوقتي؟"
+      - customer: "خطيبتي إيطالية وعايز أتكلم مع أهلها"
+      - assistant: "يعني عايز تقعد مع أهلها وتفهمهم وهما بيتكلموا، مش بس تحفظ كلمتين."
+      - action: "send_offer (level studying_a1, reason other, product a2): the code sends the offer, the price and the free level test"
+
+  - id: o2_price_again
+    cells: []
+    triggers: ["السعر بس", "قولي السعر", "كام يعني", "بكام برضه", "مش عايز اسئله"]
+    turns:
+      - customer: "قولي السعر بس الأول"
+      - assistant: "حاضر."
+      - action: "send_offer: a second price question is answered at once, with whatever level and goal are known"
 
   - id: rp1_finished_a1_stuck
     cells: [C1]
@@ -145,7 +155,7 @@ examples:
     triggers: ["مدرس", "كورس", "حصص", "أونلاين", "مع حد"]
     turns:
       - customer: "عايز كورس مع مدرس مش كتاب"
-      - assistant: "ده اللي بنعمله: الكتاب بيبقى معاه 4 حصص أونلاين مع Prof. Marco في مجموعة صغيرة، كل سبت الساعة 12 الضهر لمدة ساعة، وجروب واتساب للأسئلة، كله بـ{a2_price} جنيه. حضرتك بتبدأ من الصفر ولا درست إيطالي قبل كده؟"
+      - assistant: "ده بالظبط اللي بنعمله: حصص أونلاين مع Prof. Marco في مجموعة صغيرة، كل سبت الساعة 12 الضهر، وهو اللي بيتابعك خطوة بخطوة، والكتاب هو اللي بتذاكر بيه بين الحصص. حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟"
       - customer: "عايز حصص كل يوم"
       - assistant: "يعني عايز تمشي بسرعة. الباقة فيها حصة جماعية في الأسبوع، ولو محتاج أكتر فيه حصص برايفت لحد 3 مرات في الأسبوع، الحصة بـ80 جنيه. عندك موعد معين لازم توصل فيه، سفر أو امتحان؟"
 
@@ -170,9 +180,11 @@ examples:
     triggers: ["سياحه", "ريسبشن", "فندق", "من الصفر", "من الاول", "لسه ببدا", "اول مره"]
     turns:
       - customer: "من الصفر. بشتغل ريسبشن في فندق وعايز الإيطالي للشغل"
-      - assistant: "حلو جداً، الإيطالي بيفرق في الفندق مع الضيوف. نبدأ صح بكتاب A1 مع 4 حصص مع Prof. Marco وجروب واتساب، بـ{a1_price} جنيه. يبقى غلط لو بعتلك صفحتين منه تشوفهم؟"
-      - customer: "ابعت"
+      - assistant: "يعني محتاج تفهم الضيوف الإيطاليين وترد عليهم في الفندق، وهتبدأ من الصفر."
+      - action: "send_offer (level beginner, reason work, product a1)"
+      - customer: "ابعت الصفحات"
       - assistant: "تمام."
+      - action: "send_samples"
 
   - id: w2_busy_later
     cells: []
