@@ -15,7 +15,7 @@ from .llm import LLMError, LLMRouter, parse_json_reply
 log = logging.getLogger("parla.brain")
 
 STAGES = {"qualifying_level", "qualifying_reason", "matching", "closing", "awaiting_payment", "not_qualified", "human"}
-ACTIONS = {"none", "send_samples", "send_test", "send_payment_steps", "handoff_human", "notify_human"}
+ACTIONS = {"none", "send_offer", "send_samples", "send_test", "send_payment_steps", "handoff_human", "notify_human"}
 LEVELS = {"finished_a1", "studying_a1", "beginner", "unknown"}
 REASONS = {"work", "study", "travel", "school", "class", "busy", "other", "unknown"}
 PRODUCTS = {"a2", "a1", "bundle", "print", "unknown"}
@@ -24,12 +24,16 @@ OUTPUT_SPEC = """# Output
 Return only one JSON object and nothing else:
 {"reply": "<your message in Egyptian Arabic>",
  "stage": "<qualifying_level | qualifying_reason | matching | closing | awaiting_payment | not_qualified | human>",
- "action": "<none | send_samples | send_test | send_payment_steps | handoff_human | notify_human>",
+ "action": "<none | send_offer | send_samples | send_test | send_payment_steps | handoff_human | notify_human>",
  "level": "<finished_a1 | studying_a1 | beginner | unknown>",
  "reason": "<work | study | travel | school | class | busy | other | unknown>",
  "product": "<a1 | a2 | bundle | print | unknown>",
  "note": "<one short English line for the human team>"}
-Actions: send_samples only after they agree to see pages (the code sends the images).
+Actions: send_offer once you know their level and their goal, or when they ask what they get or the price again
+before the offer. Keep "reply" to one line that sums up their situation in their own words, the kind of summary they
+would answer «بالظبط» to, with no question; the code then sends the offer (Prof. Marco, the sessions, the book, the
+price) and its next step. Set level, reason and product with it.
+send_samples only after they agree to see pages (the code sends the images).
 send_test when they want the free written level test or ask for its link; keep "reply" to one short word like
 "تمام." because the code sends the test with its link button. Never write a link yourself: links are removed.
 send_payment_steps only after they pick a payment method or clearly say they want to pay; keep "reply" to one short
@@ -85,8 +89,8 @@ class Brain:
         if (conv.get("stage") or "new") == "new":
             state += (
                 "\nThis is the first message you see. If it reads like an answer to a question you can't see, "
-                "they are probably replying to the private reply sent to their comment, which gave the A2 price "
-                "and asked whether they finished A1. Continue from there."
+                "they are probably replying to the private reply sent to their comment, which asked whether they "
+                "start Italian from zero or studied before. Continue from there."
             )
         now = datetime.now(self.tz).strftime("%A %H:%M")
         return (

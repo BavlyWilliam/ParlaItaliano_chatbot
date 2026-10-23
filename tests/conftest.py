@@ -46,6 +46,9 @@ def settings(knowledge_dir: Path) -> Settings:
         app_id="111",
         page_id="999000",
         providers=[ProviderConfig("mock", "", "mock", "mock", 1000, 10**6)],
+        # The tests written before 24 Oct 2026 describe the price-card opener, which stays available as
+        # OPENER_STYLE=price. The default rapport-first flow is tested in tests/test_discovery_2026_10_24.py.
+        opener_style="price",
     )
 
 
