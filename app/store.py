@@ -33,7 +33,7 @@ STAGES = (
 
 CONV_COLUMNS = {
     "psid": "TEXT PRIMARY KEY",
-    "source": "TEXT",            # ad | comment | page
+    "source": "TEXT",            # ad | comment | page | instagram | ig_ad
     "cell": "TEXT",              # C1..C5 from the ad's pre-filled question
     "stage": "TEXT",
     "level": "TEXT",

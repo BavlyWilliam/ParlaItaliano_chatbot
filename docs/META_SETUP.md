@@ -154,6 +154,28 @@ get paused right after Meta's ad greeting (the 15-second rule should prevent it)
   Meta allows one private reply per comment, within 7 days of the comment. The conversation continues only if
   the person answers.
 
+## Instagram Direct (added 23 Oct 2026)
+
+The same app and the same Page token answer Instagram DMs to @italianoconprofmarco; Instagram webhooks arrive as
+object `instagram`. The code is ready (`INSTAGRAM_ENABLED`, tests in `tests/test_instagram_2026_10_23.py`).
+Until it is switched on, Business Suite's own **Auto reply** (Instagram only) answers the first DM with the prices
+and the free test link (set up 23 Oct).
+
+What differs on Instagram: the test link goes in the text (no button template), no Page labels, and sample pages
+must be public `https://` images (local files hand the chat to a person). Alerts say "Instagram" so you answer from
+the right inbox.
+
+| # | Step | Where | Done when |
+| --- | --- | --- | --- |
+| 1 | Allow connected tools | Instagram app (phone) → Settings → Messages and story replies → Message controls → Connected tools → **Allow access to messages** | Switch on |
+| 2 | Add Instagram messaging to the app | developers.facebook.com → «Parla Italiano Page Bot» → Use cases → Messenger → Customize → Instagram settings (or Permissions: `instagram_basic`, `instagram_manage_messages`) | Both permissions listed as "Ready for testing" |
+| 3 | Instagram webhook | same place → Webhooks → object **Instagram** → same callback URL and verify token → subscribe `messages`, `messaging_postbacks`, `message_reactions` (optional) | "Verify and save" succeeds; fields show Subscribed |
+| 4 | New Page token | Generate access tokens → the Page (it now lists the linked Instagram account) | Token Debugger shows `instagram_manage_messages`; paste it into `META_PAGE_ACCESS_TOKEN` |
+| 5 | `.env` | your PC | `INSTAGRAM_ENABLED=true` (+ `META_IG_ACCOUNT_ID` if you have it) |
+| 6 | Update and restart the bot | `git pull` in the bot folder, then restart it | `/health` shows `"instagram": true` |
+| 7 | Switch off the duplicate greeting | Business Suite → Inbox → Automations → **Auto reply** → Off | Only the bot answers Instagram DMs |
+| 8 | No-role test | DM @italianoconprofmarco from an Instagram account with no role on the app | The bot answers. If nothing reaches the bot, Instagram needs Advanced Access (App Review) for `instagram_manage_messages`: turn **Auto reply back on** until then |
+
 ## Rules the bot already follows
 
 - It replies only inside Meta's 24-hour window after the customer's last message. Its last follow-up goes out

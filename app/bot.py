@@ -52,7 +52,8 @@ REMIND_PAYLOADS = {
     "REMIND_EVENING": lambda now: intents.promise_time({"evening"}, now),
     "REMIND_TOMORROW": lambda now: intents.promise_time({"tomorrow", "morning"}, now),
 }
-SHARE_KINDS = {"fallback", "share", "template"}  # a shared post or link: read it like a text message
+# A shared post or link (on Instagram also a shared reel/post or a story mention): read it like a text message
+SHARE_KINDS = {"fallback", "share", "template", "ig_reel", "reel", "ig_post", "story_mention"}
 PLACEHOLDERS = tuple(v for v in PLACEHOLDER.values() if v)
 UNFILLED_RE = re.compile(r"\{[a-z_0-9]+\}")  # a template key that business.yaml doesn't define
 
@@ -71,6 +72,12 @@ class Bot:
         self._ai_pending: dict[str, int] = {}  # psid -> number of the latest message waiting for an AI reply
         self._ai_seq = 0
         self._tasks: set[asyncio.Task] = set()
+        if hasattr(messenger, "channel_of"):
+            messenger.channel_of = self.channel_of  # the send client needs to know who is on Instagram
+
+    def channel_of(self, psid: str) -> str:
+        """fb for Messenger, ig for Instagram Direct. Remembered from the webhook the person first wrote through."""
+        return self.store.kv_get(f"chan:{psid}") or "fb"
 
     def reload(self, business: Business) -> None:
         """Use freshly loaded knowledge files without restarting."""
@@ -79,16 +86,20 @@ class Bot:
 
     # ------------------------------------------------------------------ webhook entry points
     async def handle_webhook(self, payload: dict) -> None:
-        if not isinstance(payload, dict) or payload.get("object") not in (None, "page"):
+        """Messenger arrives as object "page", Instagram Direct as object "instagram" (same Page, same app)."""
+        if not isinstance(payload, dict) or payload.get("object") not in (None, "page", "instagram"):
+            return
+        channel = "ig" if payload.get("object") == "instagram" else "fb"
+        if channel == "ig" and not self.s.instagram_enabled:
             return
         for entry in payload.get("entry") or []:
             if not isinstance(entry, dict):
                 continue
             for event in entry.get("messaging") or []:
                 if isinstance(event, dict):
-                    await self._safe(self.handle_messaging(event))
+                    await self._safe(self.handle_messaging(event, channel))
             for change in entry.get("changes") or []:
-                if isinstance(change, dict) and change.get("field") == "feed":
+                if channel == "fb" and isinstance(change, dict) and change.get("field") == "feed":
                     await self._safe(self.handle_feed(change.get("value") or {}))
 
     async def _safe(self, coro) -> None:
@@ -97,14 +108,19 @@ class Bot:
         except Exception:  # one bad event must not stop the others
             log.exception("event failed")
 
-    async def handle_messaging(self, event: dict) -> None:
+    async def handle_messaging(self, event: dict, channel: str = "fb") -> None:
         message = event.get("message")
         if message and message.get("is_echo"):
-            await self._on_echo(event)
+            await self._on_echo(event, channel)
             return
         psid = (event.get("sender") or {}).get("id")
-        if not psid or psid == self.s.page_id:
+        if not psid or psid in (self.s.page_id, self.s.ig_account_id):
             return
+        if channel == "ig":
+            if message and (message.get("is_deleted") or message.get("is_unsupported")):
+                return  # an unsent message or one the API can't show; nothing to answer
+            if self.store.kv_get(f"chan:{psid}") != "ig":
+                self.store.kv_set(f"chan:{psid}", "ig")
         referral = event.get("referral") or (message or {}).get("referral") or (event.get("postback") or {}).get("referral")
         if message:
             if self.store.seen(message.get("mid")):
@@ -118,7 +134,7 @@ class Bot:
                 return
             await self.on_customer_message(psid, pb.get("title") or "", pb.get("payload"), [], referral)
 
-    async def _on_echo(self, event: dict) -> None:
+    async def _on_echo(self, event: dict, channel: str = "fb") -> None:
         """A message the Page sent. Ours: ignore. A person's: step back. Meta's own automations: ignore."""
         message = event["message"]
         psid = (event.get("recipient") or {}).get("id")
@@ -127,6 +143,8 @@ class Bot:
         app_id = str(message.get("app_id") or "")
         if message.get("metadata") == BOT_TAG or (self.s.app_id and app_id == self.s.app_id):
             return
+        if hasattr(self.messenger, "is_own") and self.messenger.is_own(message.get("mid")):
+            return  # Instagram echoes may carry neither our metadata nor our app id
         self.store.event(psid, "echo", {"app_id": app_id})
         if app_id and app_id in self.s.echo_ignore_app_ids:
             return
@@ -224,7 +242,12 @@ class Bot:
                                    referral: dict | None) -> bool:
         """Handles everything the code can answer. Returns True when the AI should write the reply."""
         now = time.time()
-        conv = self.store.get_or_create(psid, source="ad" if referral else "page")
+        ig = self.channel_of(psid) == "ig"
+        if ig:
+            source = "ig_ad" if (referral or {}).get("ad_id") else "instagram"
+        else:
+            source = "ad" if referral else "page"
+        conv = self.store.get_or_create(psid, source=source)
         self._undo_automation_pause(psid, now, text, referral)
         text = (text or "").strip()
         kinds = {a.get("type") or "file" for a in attachments}
@@ -235,8 +258,10 @@ class Bot:
         shown = text or ("[" + ",".join(sorted(kinds)) + "]" if kinds else "")
         self.store.add_message(psid, "customer", shown)
         fields: dict = {"last_customer_at": now, "followups_sent": 0}
-        if referral and conv.get("source") != "ad":
+        if referral and not ig and conv.get("source") != "ad":
             fields["source"] = "ad"
+        elif ig and (referral or {}).get("ad_id") and conv.get("source") != "ig_ad":
+            fields["source"] = "ig_ad"
         cell = None if conv.get("cell") else self._detect_cell(text, referral)
         if cell:
             fields["cell"] = cell
@@ -837,7 +862,8 @@ class Bot:
         conv = self.store.get(psid) or {}
         last = conv.get("last_customer_at")
         at = datetime.fromtimestamp(last, self.tz).strftime("%a %H:%M") if last else "-"
-        return (f"Lead {hash_id(psid)} (cell {conv.get('cell') or '-'}, stage {conv.get('stage') or '-'}, "
+        where = "Instagram" if self.channel_of(psid) == "ig" else "Messenger"
+        return (f"Lead {hash_id(psid)} ({where}, cell {conv.get('cell') or '-'}, stage {conv.get('stage') or '-'}, "
                 f"last message {at})")
 
     def within_hours(self, now: float | None = None) -> bool:

@@ -113,6 +113,10 @@ class Settings:
     echo_ignore_app_ids: list[str] = field(default_factory=list)
     automation_echo_seconds: float = 15.0  # a Page message this soon after the customer's is an automation
     ad_cells: dict[str, str] = field(default_factory=dict)  # ad id -> C1..C5, from AD_CELLS="1202...:C1,..."
+    # Instagram Direct through the same Page and app (webhook object "instagram"). Off until the Meta side is
+    # set up and Business Suite's own Instagram auto-reply is turned off, so customers never get two greetings.
+    instagram_enabled: bool = False
+    ig_account_id: str = ""  # the Instagram professional account id (optional; its own events are ignored)
 
     # Behaviour
     live_mode: bool = False          # False = print messages instead of sending them to Meta
@@ -178,6 +182,8 @@ def load_settings() -> Settings:
         echo_ignore_app_ids=_list("ECHO_IGNORE_APP_IDS"),
         automation_echo_seconds=_float("AUTOMATION_ECHO_SECONDS", 15.0),
         ad_cells=dict(pair.split(":", 1) for pair in _list("AD_CELLS") if ":" in pair),
+        instagram_enabled=_bool("INSTAGRAM_ENABLED", False),
+        ig_account_id=_env("META_IG_ACCOUNT_ID", "") or "",
         live_mode=_bool("LIVE_MODE", False),
         human_pause_hours=_float("HUMAN_PAUSE_HOURS", 12.0),
         followups_enabled=_bool("FOLLOWUPS_ENABLED", True),

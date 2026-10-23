@@ -166,6 +166,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "providers": [p.name for p in settings.providers],
             # Today's AI replies per provider against the free daily allowance the bot keeps to.
             "ai_today": bot.brain.router.usage(),
+            "instagram": settings.instagram_enabled,
             # Which Meta settings are filled in .env (true/false only, never the values).
             "meta_filled": {
                 "META_VERIFY_TOKEN": bool(settings.verify_token),
