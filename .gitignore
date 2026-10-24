@@ -22,3 +22,7 @@ Thumbs.db
 # sample pages are business assets; keep them out of a public repo
 knowledge/pages/
 knowledge/Pages/
+
+# the server address and key path (deploy/server.ps1)
+.server.json
+*.moved-to-server

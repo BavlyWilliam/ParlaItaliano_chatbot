@@ -312,7 +312,9 @@ The click-by-click is in [docs/META_SETUP.md](docs/META_SETUP.md); hosting optio
 [docs/HOSTING.md](docs/HOSTING.md). The short version:
 
 1. Fill `business.yaml` and run the role-play tests with your real model.
-2. Run the bot where Meta can reach it (your PC with an ngrok address for the test week, or a small server).
+2. Run the bot where Meta can reach it: your PC with an ngrok address for testing, then always on at a free
+   cloud server, AWS Free plan or Oracle (`deploy\server.ps1 setup`, then `move`; [HOSTING.md](docs/HOSTING.md),
+   option C).
 3. Create a Meta app with Messenger, connect the Page, set the webhook to `https://<address>/webhook`, and
    subscribe to `messages`, `messaging_postbacks`, `message_echoes` and `messaging_referrals`.
 4. Turn off Business Suite's instant reply, away message and FAQ automations for Messenger, so two systems
