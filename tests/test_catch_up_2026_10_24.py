@@ -365,3 +365,45 @@ def test_live_client_reads_messenger_attachments_and_meta_error_codes():
     assert exc.code == 10 and exc.subcode == 2018278 and is_permanent(exc)
     assert "TOKEN" not in str(exc)
     assert not is_permanent(httpx.ConnectError("getaddrinfo failed"))
+
+
+def test_live_client_reads_past_an_old_chat_and_fetches_missing_senders():
+    """24 Oct 14:41: Instagram showed "0 chats checked" with no error. The reader no longer stops at the first old
+    chat, fetches a message's sender when the list gives only its id, and reports what Meta returned."""
+    from app.messenger import Messenger
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/999000"):
+            return httpx.Response(200, json={"instagram_business_account": {"id": "1784", "username": "parla"}})
+        if path.endswith("/conversations"):
+            return httpx.Response(200, json={"data": [
+                {"updated_time": "2026-10-20T10:00:00+0000", "messages": {"data": []}},  # old, listed first
+                {"updated_time": "2026-10-24T01:40:00+0000", "messages": {"data": [
+                    {"id": "mx", "created_time": "2026-10-24T01:40:00+0000"}]}},  # no sender in the list
+            ]})
+        assert path.endswith("/mx")
+        return httpx.Response(200, json={"id": "mx", "created_time": "2026-10-24T01:40:00+0000",
+                                         "from": {"username": "marco", "id": "IGM"}, "message": "???"})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            m = Messenger("999000", "TOKEN", "v26.0", client)
+            since = datetime(2026, 10, 23, 12, tzinfo=timezone.utc).timestamp()
+            return await m.recent_threads("ig", since), m.last_read["ig"]
+
+    threads, read = run(scenario())
+    assert [(t.psid, t.messages[0].text) for t in threads] == [("IGM", "???")]
+    assert read == {"from_meta": 2, "last_24h": 1, "with_customer": 1}
+
+
+def test_health_shows_what_meta_returned(settings):
+    bot, client = discovery_bot(settings)
+
+    async def scenario():
+        bot.messenger.last_read = {"fb": {"from_meta": 5, "last_24h": 5, "with_customer": 5}}
+        status = await bot.catch_up()
+        assert status["channels"]["fb"]["meta_returned"] == {"from_meta": 5, "last_24h": 5, "with_customer": 5}
+
+    run(scenario())
+    close_bot(client)

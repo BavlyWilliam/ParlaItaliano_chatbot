@@ -139,6 +139,7 @@ class Messenger(ChannelMixin):
         self._labels: dict[str, str] = {}
         self.ig_account_id = ""  # META_IG_ACCOUNT_ID, or learned from the Page the first time Instagram is read
         self.ig_username = ""
+        self.last_read: dict[str, dict] = {}  # channel -> what the last inbox read got from Meta (for /health)
         self._init_channels()
 
     async def _post(self, path: str, payload: dict) -> dict:
@@ -187,15 +188,23 @@ class Messenger(ChannelMixin):
             "limit": 25, "access_token": self.token,
         }
         threads: list[Thread] = []
+        # What Meta returned, for /health: a 0 here means Meta shows the bot no chats at all on this channel.
+        stats = {"from_meta": 0, "last_24h": 0, "with_customer": 0}
+        self.last_read[channel] = stats
         for _ in range(max_pages):
             data = await self._get(url, params, "conversations")
-            done = False
-            for conv in data.get("data") or []:
+            page = data.get("data") or []
+            stats["from_meta"] += len(page)
+            old_on_page = 0
+            for conv in page:
                 if graph_time(conv.get("updated_time")) < since:
-                    done = True  # sorted by last activity: the rest are older
-                    break
+                    old_on_page += 1
+                    continue  # older than Meta's 24 hours (read the whole page: the order isn't guaranteed)
+                stats["last_24h"] += 1
                 messages, psid = [], ""
                 for m in (conv.get("messages") or {}).get("data") or []:
+                    if "from" not in m and m.get("id"):
+                        m = await self._message(str(m["id"]), fields)  # the list gave only the id and time
                     sender = str((m.get("from") or {}).get("id") or "")
                     name = str((m.get("from") or {}).get("username") or "")
                     from_page = sender in own or bool(own_name and name == own_name)
@@ -207,11 +216,20 @@ class Messenger(ChannelMixin):
                     messages.append(ThreadMessage(str(m.get("id") or ""), graph_time(m.get("created_time")),
                                                   from_page, text, kinds))
                 if psid:
+                    stats["with_customer"] += 1
                     threads.append(Thread(psid, channel, sorted(messages, key=lambda x: x.ts)))
             url, params = (data.get("paging") or {}).get("next"), None  # the next link carries its own query
-            if done or not url:
-                break
+            if old_on_page or not url:
+                break  # newest first: once a page reaches chats older than 24 hours, the next pages are older
         return threads
+
+    async def _message(self, mid: str, fields: str) -> dict:
+        """One message's sender and text, when the conversation list returned only its id."""
+        try:
+            return await self._get(f"{self.base}/{mid}", {"fields": fields, "access_token": self.token}, "message")
+        except GraphError as exc:
+            log.warning("could not read one message: %s", exc)
+            return {"id": mid}
 
     async def _send(self, psid: str, message: dict, messaging_type: str = "RESPONSE") -> dict:
         if self.is_ig(psid):

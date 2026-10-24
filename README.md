@@ -102,6 +102,9 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
   «آسفين جداً على التأخير في الرد». Business Suite's Instagram auto-reply doesn't count as an answer: the bot
   continues from its question. A chat a person answered while the bot was offline is left alone and paused, as
   if the echo had arrived. `/health` and the admin page show the last run, per channel, with any read error.
+- A person who took over a chat but hasn't answered the customer's new message for 20 minutes (`PERSON_REPLY_GRACE_MINUTES`) gets
+  covered: the bot answers, takes the chat back and alerts the team; the person's next reply pauses it again.
+  Chats the bot handed over itself and payment checks stay with the person.
 - A follow-up that fails on a network error is tried again every 15 minutes (8 times) instead of being dropped;
   only Meta's "outside the 24 hours" or "person unavailable" errors stop it for good.
 
@@ -391,6 +394,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 | `OPENER_STYLE` | `discovery` | `discovery`: rapport, level, goal, then the offer. `price`: the price card in the first reply |
 | `UNANSWERED_ALERT_MINUTES` | `15` | Alert when a customer waits this long |
 | `CATCHUP_ENABLED` / `CATCHUP_EVERY_MINUTES` | `true` / `2` | Read the inbox and answer chats whose messages never reached the bot |
+| `PERSON_REPLY_GRACE_MINUTES` | `20` | The bot answers when a person took a chat and left the customer waiting this long (0 = never) |
 | `AUTOMATION_ECHO_SECONDS` / `ECHO_IGNORE_APP_IDS` | `15` / empty | Telling Meta's automations from a person |
 | `AD_CELLS` | empty | Optional `ad_id:C1,ad_id:C2,...`; attributes a chat to its ad even if the customer deletes the pre-filled text |
 | `INBOX_LABELS` | `false` | Keep Business Suite labels in sync |
@@ -401,7 +405,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 ## Tests
 
 ```bash
-python -m pytest -q                      # 229 offline tests
+python -m pytest -q                      # 237 offline tests
 python -m scripts.run_evals --mock       # plumbing check with a scripted customer
 python -m scripts.run_evals              # 17 role-plays with your real model (about 150-400 calls)
 python -m scripts.run_evals --only d2_haggler

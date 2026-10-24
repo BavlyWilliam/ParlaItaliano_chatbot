@@ -946,6 +946,51 @@ class Bot:
             alerted += 1
         return alerted
 
+    # ------------------------------------------------------------------ a person took over, then went quiet
+    async def step_in(self, now: float | None = None) -> int:
+        """A person took over a chat by replying from the inbox, the customer wrote again, and nobody has answered for
+        PERSON_REPLY_GRACE_MINUTES (24 Oct: Jana asked how to book at 14:26 and waited while the bot stayed out for 12
+        hours). The bot answers and takes the chat back; the person's next reply pauses it again. Chats the bot handed
+        over itself (a request for a person, a payment problem) and payment checks stay with the person."""
+        now = now or time.time()
+        grace = self.s.person_reply_grace_minutes * 60
+        if grace <= 0 or self.store.kv_get("paused") == "1":
+            return 0
+        answered = 0
+        for conv in self.store.awaiting_reply(older_than=now - grace, newer_than=now - CATCHUP_WINDOW):
+            psid = conv["psid"]
+            owned = conv.get("person_owns") or (conv.get("paused_until") or 0) > now
+            if not owned or conv.get("stage") in SILENT_STAGES:
+                continue
+            stamp = f"{conv['last_customer_at']:.0f}"
+            if self.store.kv_get(f"stepped_in:{psid}") == stamp:
+                continue  # once per customer message
+            history = self.store.history(psid, self.s.history_messages)
+            if next((h["role"] for h in reversed(history) if h["role"] != "customer"), None) != "human":
+                continue  # the last word on our side was the bot's hand-over: a person was promised
+            last_text = self.store.last_customer_text(psid)
+            if intents.is_courtesy(last_text) or last_text.startswith("["):
+                continue  # «شكرا» needs nothing; a photo or voice note needs a person's eyes
+            self.store.kv_set(f"stepped_in:{psid}", stamp)
+            self.store.update(psid, paused_until=0, person_owns=0)
+            minutes = int((now - conv["last_customer_at"]) / 60)
+            self.store.event(psid, "bot_stepped_in", {"waited_min": minutes})
+            self._late_sorry.add(psid)
+            try:
+                async with self._locks.setdefault(psid, asyncio.Lock()):
+                    await self._ask_brain(psid)
+            except Exception:
+                log.exception("stepping in failed for lead %s", hash_id(psid))
+                self.store.update(psid, paused_until=conv.get("paused_until") or 0,
+                                  person_owns=conv.get("person_owns") or 0)
+                continue
+            finally:
+                self._late_sorry.discard(psid)
+            await self.notifier.alert(f"{self._lead(psid)} waited {minutes} min after a person took over, so the bot "
+                                      f"answered and has the chat again. Reply from the inbox to take it back.")
+            answered += 1
+        return answered
+
     # ------------------------------------------------------------------ catch-up
     async def catch_up(self, now: float | None = None) -> dict:
         """Reads the Messenger and Instagram inbox and answers every chat where the customer wrote last, within
@@ -966,6 +1011,9 @@ class Bot:
                 log.warning("catch-up could not read %s chats: %s", channel, info["error"])
                 status["channels"][channel] = info
                 continue
+            read = (getattr(self.messenger, "last_read", None) or {}).get(channel)
+            if read:
+                info["meta_returned"] = dict(read)  # chats Meta listed, how many are from the last 24 h, ...
             for thread in threads:
                 info["chats_checked"] += 1
                 try:
