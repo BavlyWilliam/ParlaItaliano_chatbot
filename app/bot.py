@@ -966,6 +966,9 @@ class Bot:
                 log.warning("catch-up could not read %s chats: %s", channel, info["error"])
                 status["channels"][channel] = info
                 continue
+            read = (getattr(self.messenger, "last_read", None) or {}).get(channel)
+            if read:
+                info["meta_returned"] = dict(read)  # chats Meta listed, how many are from the last 24 h, ...
             for thread in threads:
                 info["chats_checked"] += 1
                 try:

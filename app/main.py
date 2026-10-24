@@ -445,6 +445,7 @@ def _render_admin(bot: Bot, settings: Settings) -> str:
                "Catch-up hasn't run yet." if not cu else
                f"Catch-up {e(cu.get('at', ''))}: " + (e(cu["skipped"]) if cu.get("skipped") else "; ".join(
                    f"{names.get(ch, ch)} {i.get('chats_checked', 0)} chats checked, {i.get('answered', 0)} answered"
+                   + (f" (Meta listed {i['meta_returned'].get('from_meta', 0)} chats)" if i.get("meta_returned") else "")
                    + (f", <b class=warn>{e(i['error'])}</b>" if i.get("error") else "")
                    for ch, i in cu.get("channels", {}).items())))
     return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
