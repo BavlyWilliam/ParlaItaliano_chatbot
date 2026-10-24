@@ -79,5 +79,9 @@ def make_bot(settings: Settings):
     return build_bot(settings, client, store=Store(":memory:"), messenger=DryRunMessenger(echo=False)), client
 
 
+def close_bot(client: httpx.AsyncClient) -> None:
+    asyncio.run(client.aclose())
+
+
 def texts(bot) -> list[str]:
     return [m.text for m in bot.messenger.sent if m.kind == "text"]

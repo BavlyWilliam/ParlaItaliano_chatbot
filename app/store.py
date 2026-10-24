@@ -221,6 +221,18 @@ class Store:
             cur = self._db.execute("INSERT OR IGNORE INTO seen_mids (mid, ts) VALUES (?, ?)", (mid, time.time()))
             return cur.rowcount == 0
 
+    def was_seen(self, mid: str | None) -> bool:
+        """Like seen(), but only looks: the message id stays unclaimed."""
+        if not mid:
+            return False
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM seen_mids WHERE mid=?", (mid,)).fetchone() is not None
+
+    def unsee(self, mid: str) -> None:
+        """Release a claimed message id, so a failed catch-up can try it again."""
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM seen_mids WHERE mid=?", (mid,))
+
     def kv_get(self, key: str) -> str | None:
         with self._lock:
             row = self._db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()

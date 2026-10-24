@@ -73,6 +73,8 @@ def build_bot(settings: Settings, client: httpx.AsyncClient, store: Store | None
             if settings.live_mode
             else DryRunMessenger(echo=True)
         )
+        if isinstance(messenger, Messenger):
+            messenger.ig_account_id = settings.ig_account_id
     brain = Brain(business, build_router(settings.providers, client, counter_store or store), settings.temperature,
                   settings.max_output_tokens, settings.max_reply_chars, business.hours.get("timezone", "Africa/Cairo"),
                   settings.ai_max_wait_seconds)
@@ -81,8 +83,19 @@ def build_bot(settings: Settings, client: httpx.AsyncClient, store: Store | None
 
 
 async def _background(bot: Bot, settings: Settings) -> None:
-    last_purge = 0.0
+    last_purge = last_catchup = 0.0
     while True:
+        # First the catch-up (also right after a start): chats the bot never heard about get their answer
+        # before follow-ups and unanswered-chat alerts look at them.
+        if settings.catchup_enabled and time.time() - last_catchup >= settings.catchup_every_minutes * 60:
+            last_catchup = time.time()
+            try:
+                status = await bot.catch_up()
+                answered = sum(c.get("answered", 0) for c in status.get("channels", {}).values())
+                if answered:
+                    log.info("catch-up answered %s chat(s) the bot had missed", answered)
+            except Exception:
+                log.exception("background job catch_up failed")
         for job in (bot.run_followups, bot.check_unanswered):  # one failing job must not stop the other
             try:
                 await job()
@@ -181,6 +194,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Today's AI replies per provider against the free daily allowance the bot keeps to.
             "ai_today": bot.brain.router.usage(),
             "instagram": settings.instagram_enabled,
+            # The last inbox catch-up: chats checked and answered per channel (fb, ig), or why it couldn't read.
+            "catch_up": bot.catchup_status if settings.catchup_enabled else "off (CATCHUP_ENABLED=false)",
             # Which Meta settings are filled in .env (true/false only, never the values).
             "meta_filled": {
                 "META_VERIFY_TOKEN": bool(settings.verify_token),
@@ -424,6 +439,14 @@ def _render_admin(bot: Bot, settings: Settings) -> str:
               f"<button class={'go' if paused else 'stop'}>{'Switch the bot back on' if paused else 'Pause the whole bot'}"
               f"</button></form>")
     echo_apps = ", ".join(f"{e(k)} ({v})" for k, v in stats["echo_app_ids"].items()) or "none yet"
+    cu = bot.catchup_status or {}
+    names = {"fb": "Messenger", "ig": "Instagram"}
+    catchup = ("Catch-up is off." if not settings.catchup_enabled else
+               "Catch-up hasn't run yet." if not cu else
+               f"Catch-up {e(cu.get('at', ''))}: " + (e(cu["skipped"]) if cu.get("skipped") else "; ".join(
+                   f"{names.get(ch, ch)} {i.get('chats_checked', 0)} chats checked, {i.get('answered', 0)} answered"
+                   + (f", <b class=warn>{e(i['error'])}</b>" if i.get("error") else "")
+                   for ch, i in cu.get("channels", {}).items())))
     return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Parla sales bot</title><meta http-equiv=refresh content=60>
 <style>
@@ -439,6 +462,8 @@ button.go{{background:#0a7d32;color:#fff;border:0;padding:8px 14px}} .muted{{col
 <p class=muted>{'LIVE: replies go to customers' if settings.live_mode else 'DRY RUN: nothing is sent to Meta'} ·
 {'<b class=warn>PAUSED</b>' if paused else 'running'} · models: {e(', '.join(p.name for p in settings.providers))} ·
 refreshes every minute</p>
+<p class=muted>{catchup} Every {settings.catchup_every_minutes:g} minutes the bot reads the inbox and answers chats
+where the customer wrote last (within 24 hours) with a message the bot never received.</p>
 {switch}
 {'<h2>Setup</h2><ul>' + setup + '</ul>' if setup else ''}
 <h2>Funnel by ad cell</h2>

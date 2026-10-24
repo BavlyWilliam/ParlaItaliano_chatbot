@@ -183,6 +183,9 @@ templates:
     أهلاً بحضرتك في Parla Italiano مع Prof. Marco Ashraf.
     قبل ما أقولك التفاصيل، عايز أفهم حضرتك الأول عشان أرشحلك اللي يناسبك فعلاً.
     هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
+  # The first line of a late answer (the catch-up found a message the bot never received, 10+ minutes old).
+  late_sorry: |-
+    آسفين جداً على التأخير في الرد.
   # The first message asked the price. The promise is kept: a second price question gets price_card at once.
   opener_price: |-
     أهلاً بحضرتك في Parla Italiano مع Prof. Marco Ashraf.
