@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import re
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -16,9 +18,68 @@ log = logging.getLogger("parla.messenger")
 # Sent as message metadata; Meta returns it in the echo, so the bot can tell its own messages from a person's.
 BOT_TAG = "parla-bot"
 
+# Send errors that won't go away by trying again: outside Meta's 24-hour window (10 / 2018278), the person isn't
+# available or blocked the Page (551, 1545041), no such user (2018001).
+PERMANENT_CODES = {10, 551}
+PERMANENT_SUBCODES = {2018278, 2018001, 1545041, 2534022}
+
 
 class GraphError(Exception):
     """A failed Graph API call. The message never contains the access token."""
+
+    def __init__(self, message: str, status: int = 0, code: int | None = None, subcode: int | None = None):
+        super().__init__(message)
+        self.status, self.code, self.subcode = status, code, subcode
+
+    @classmethod
+    def from_response(cls, what: str, r: httpx.Response) -> GraphError:
+        code = subcode = None
+        try:
+            err = (r.json() or {}).get("error") or {}
+            code, subcode = err.get("code"), err.get("error_subcode")
+        except (ValueError, AttributeError):
+            pass
+        return cls(f"Graph API {what} failed: {r.status_code} {r.text[:300]}", r.status_code, code, subcode)
+
+
+PERMANENT_TEXT = re.compile(r"\(#(?:10|551)\)|\b(?:2018278|2018001|1545041|2534022)\b")
+
+
+def is_permanent(exc: BaseException) -> bool:
+    """True when sending to this person can't work later either. Network drops and Meta hiccups are temporary."""
+    if isinstance(exc, GraphError) and (exc.code in PERMANENT_CODES or exc.subcode in PERMANENT_SUBCODES):
+        return True
+    return bool(PERMANENT_TEXT.search(str(exc)))  # Meta's own wording, e.g. "(#551) This person isn't available"
+
+
+@dataclass
+class ThreadMessage:
+    """One message of an inbox conversation, read back from the Conversations API."""
+    mid: str
+    ts: float
+    from_page: bool
+    text: str = ""
+    kinds: list[str] = field(default_factory=list)  # attachment kinds when there is no text: image, audio, video, file
+
+
+@dataclass
+class Thread:
+    psid: str
+    channel: str  # fb | ig
+    messages: list[ThreadMessage]  # oldest first
+
+
+def graph_time(value: str | None) -> float:
+    """Meta's "2026-10-24T04:13:52+0000" as a Unix time (0 if missing)."""
+    try:
+        return datetime.strptime(value or "", "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _kind(mime: str) -> str:
+    head = (mime or "").split("/", 1)[0]
+    return head if head in {"image", "audio", "video"} else "file"
 
 
 def verify_signature(app_secret: str, body: bytes, header: str | None) -> bool:
@@ -76,6 +137,8 @@ class Messenger(ChannelMixin):
         self.client = client
         self._attachment_ids: dict[str, str] = {}
         self._labels: dict[str, str] = {}
+        self.ig_account_id = ""  # META_IG_ACCOUNT_ID, or learned from the Page the first time Instagram is read
+        self.ig_username = ""
         self._init_channels()
 
     async def _post(self, path: str, payload: dict) -> dict:
@@ -84,8 +147,71 @@ class Messenger(ChannelMixin):
         )
         if r.status_code >= 400:
             # Never let the request URL (it carries the token) reach the logs or an exception message.
-            raise GraphError(f"Graph API {path.split('/')[-1]} failed: {r.status_code} {r.text[:300]}")
+            raise GraphError.from_response(path.split("/")[-1], r)
         return r.json()
+
+    async def _get(self, url: str, params: dict | None, what: str) -> dict:
+        r = await self.client.get(url, params=params, timeout=30)
+        if r.status_code >= 400:
+            raise GraphError.from_response(what, r)
+        return r.json()
+
+    async def _ig_identity(self) -> tuple[str, str]:
+        """The Instagram account's id and username, so its own messages are never taken for a customer's."""
+        if not self.ig_username:
+            try:
+                data = await self._get(f"{self.base}/{self.page_id}", {
+                    "fields": "instagram_business_account{id,username}", "access_token": self.token}, "page")
+                account = data.get("instagram_business_account") or {}
+                self.ig_account_id = self.ig_account_id or str(account.get("id") or "")
+                self.ig_username = str(account.get("username") or "")
+            except GraphError:
+                if not self.ig_account_id:
+                    raise
+        if not self.ig_account_id:
+            raise GraphError("no Instagram account is connected to this Page (set META_IG_ACCOUNT_ID)")
+        return self.ig_account_id, self.ig_username
+
+    async def recent_threads(self, channel: str, since: float, max_pages: int = 4) -> list[Thread]:
+        """Inbox conversations updated after `since`, newest first, each with its last 10 messages (oldest first).
+        Read from the Conversations API, so it also sees messages whose webhook never reached the bot."""
+        own, own_name = {self.page_id}, ""
+        if channel == "ig":
+            ig_id, own_name = await self._ig_identity()
+            own.add(ig_id)
+        fields = "id,created_time,from,message" + (",attachments{mime_type}" if channel == "fb" else "")
+        url = f"{self.base}/{self.page_id}/conversations"
+        params: dict | None = {
+            "platform": "instagram" if channel == "ig" else "messenger",
+            "fields": f"updated_time,messages.limit(10){{{fields}}}",
+            "limit": 25, "access_token": self.token,
+        }
+        threads: list[Thread] = []
+        for _ in range(max_pages):
+            data = await self._get(url, params, "conversations")
+            done = False
+            for conv in data.get("data") or []:
+                if graph_time(conv.get("updated_time")) < since:
+                    done = True  # sorted by last activity: the rest are older
+                    break
+                messages, psid = [], ""
+                for m in (conv.get("messages") or {}).get("data") or []:
+                    sender = str((m.get("from") or {}).get("id") or "")
+                    name = str((m.get("from") or {}).get("username") or "")
+                    from_page = sender in own or bool(own_name and name == own_name)
+                    if not from_page and sender:
+                        psid = sender
+                    text = (m.get("message") or "").strip()
+                    kinds = [] if text else [_kind(a.get("mime_type", ""))
+                                             for a in (m.get("attachments") or {}).get("data") or []]
+                    messages.append(ThreadMessage(str(m.get("id") or ""), graph_time(m.get("created_time")),
+                                                  from_page, text, kinds))
+                if psid:
+                    threads.append(Thread(psid, channel, sorted(messages, key=lambda x: x.ts)))
+            url, params = (data.get("paging") or {}).get("next"), None  # the next link carries its own query
+            if done or not url:
+                break
+        return threads
 
     async def _send(self, psid: str, message: dict, messaging_type: str = "RESPONSE") -> dict:
         if self.is_ig(psid):
@@ -147,7 +273,7 @@ class Messenger(ChannelMixin):
             timeout=60,
         )
         if r.status_code >= 400:
-            raise GraphError(f"Graph API image upload failed: {r.status_code} {r.text[:300]}")
+            raise GraphError.from_response("image upload", r)
         attachment_id = r.json()["attachment_id"]
         self._attachment_ids[path] = attachment_id
         return attachment_id
@@ -176,7 +302,7 @@ class Messenger(ChannelMixin):
                 params={"fields": "page_label_name", "limit": 100, "access_token": self.token}, timeout=20,
             )
             if r.status_code >= 400:
-                raise GraphError(f"Graph API custom_labels failed: {r.status_code} {r.text[:300]}")
+                raise GraphError.from_response("custom_labels", r)
             for item in r.json().get("data", []):
                 self._labels[item.get("page_label_name", "")] = item["id"]
             if name not in self._labels:
@@ -202,8 +328,20 @@ class DryRunMessenger(ChannelMixin):
         self.echo = echo
         self._init_channels()
         self._n = 0
+        # Tests put inbox conversations here (channel -> threads, or an exception to raise) for the catch-up.
+        self.threads: dict[str, list[Thread] | Exception] = {}
+        self.fail_next: Exception | None = None  # tests: the next send raises this
+
+    async def recent_threads(self, channel: str, since: float, max_pages: int = 4) -> list[Thread]:
+        found = self.threads.get(channel, [])
+        if isinstance(found, Exception):
+            raise found
+        return [t for t in found if t.messages and t.messages[-1].ts >= since]
 
     def _show(self, item: Sent) -> None:
+        if self.fail_next is not None:
+            exc, self.fail_next = self.fail_next, None
+            raise exc
         item.channel = "ig" if self.is_ig(item.psid) else "fb"
         self._n += 1
         self._remember({"message_id": f"m_dry_{self._n}"})

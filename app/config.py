@@ -134,6 +134,11 @@ class Settings:
     comment_public_reply: bool = True
     comment_post_ids: list[str] = field(default_factory=list)  # empty = every post
     unanswered_alert_minutes: float = 15.0  # alert a person when a customer has waited this long for any reply
+    # Catch-up (24 Oct 2026): every few minutes the bot reads the Messenger and Instagram inbox and answers any
+    # chat where the customer wrote last, within Meta's 24 hours, with a message the bot never received (the PC
+    # was off, the internet or ngrok dropped, or Meta didn't deliver the webhook).
+    catchup_enabled: bool = True
+    catchup_every_minutes: float = 2.0
     inbox_labels: bool = False              # mirror C1..C5 / Qualified / Price sent into Business Suite labels
     max_reply_chars: int = 500
     # Saving the free AI quota: wait this long after a message so a burst of 2-3 messages gets one AI reply,
@@ -200,6 +205,8 @@ def load_settings() -> Settings:
         comment_public_reply=_bool("COMMENT_PUBLIC_REPLY", True),
         comment_post_ids=post_ids,
         unanswered_alert_minutes=_float("UNANSWERED_ALERT_MINUTES", 15.0),
+        catchup_enabled=_bool("CATCHUP_ENABLED", True),
+        catchup_every_minutes=_float("CATCHUP_EVERY_MINUTES", 2.0),
         inbox_labels=_bool("INBOX_LABELS", False),
         max_reply_chars=_int("MAX_REPLY_CHARS", 500),
         ai_wait_seconds=_float("AI_WAIT_SECONDS", 5.0),

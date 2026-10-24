@@ -20,7 +20,7 @@ from .brain import Brain, Decision
 from .config import Settings
 from .guardrails import normalize_digits, normalize_text
 from .knowledge import PLACEHOLDER, Business
-from .messenger import BOT_TAG
+from .messenger import BOT_TAG, Thread, ThreadMessage, is_permanent
 from .notifier import Notifier
 from .store import Store, hash_id
 
@@ -61,6 +61,16 @@ REMIND_PAYLOADS = {
 SHARE_KINDS = {"fallback", "share", "template", "ig_reel", "reel", "ig_post", "story_mention"}
 PLACEHOLDERS = tuple(v for v in PLACEHOLDER.values() if v)
 UNFILLED_RE = re.compile(r"\{[a-z_0-9]+\}")  # a template key that business.yaml doesn't define
+# Catch-up of chats the bot never heard about (24 Oct 2026: 09:30-13:45 no webhook reached the PC, and hoba,
+# EMY and BaTot waited hours on Instagram). Meta allows an answer within 24 hours of the customer's last message.
+CATCHUP_WINDOW = 23.5 * 3600
+CATCHUP_MIN_AGE = 90        # seconds: a message this new is the webhook's to answer
+CATCHUP_MAX_TRIES = 2
+LATE_SORRY_MINUTES = 10     # a catch-up answer after this long starts with «آسفين على التأخير»
+PERSON_REPLY_MARGIN = 300   # seconds: a Page message this long after the bot's last one was written by a person
+# A follow-up that failed for a temporary reason (internet, Meta hiccup) is tried again, every 15 minutes, 8 times.
+FOLLOWUP_RETRY_MINUTES = 15
+FOLLOWUP_MAX_TRIES = 8
 
 
 class Bot:
@@ -77,6 +87,8 @@ class Bot:
         self._ai_pending: dict[str, int] = {}  # psid -> number of the latest message waiting for an AI reply
         self._ai_seq = 0
         self._tasks: set[asyncio.Task] = set()
+        self._late_sorry: set[str] = set()  # chats whose next message starts with an apology for the wait
+        self.catchup_status: dict = {}      # the last catch-up run, shown on /health and the admin page
         if hasattr(messenger, "channel_of"):
             messenger.channel_of = self.channel_of  # the send client needs to know who is on Instagram
 
@@ -244,8 +256,9 @@ class Bot:
             await self._ask_brain(psid)
 
     async def _on_customer_message(self, psid: str, text: str, payload: str | None, attachments: list,
-                                   referral: dict | None) -> bool:
-        """Handles everything the code can answer. Returns True when the AI should write the reply."""
+                                   referral: dict | None, at: float | None = None) -> bool:
+        """Handles everything the code can answer. Returns True when the AI should write the reply.
+        at: when the customer wrote, if that was earlier than now (a catch-up), so Meta's 24 hours count from it."""
         now = time.time()
         ig = self.channel_of(psid) == "ig"
         if ig:
@@ -262,7 +275,7 @@ class Bot:
             text, attachments, kinds = (text or "[shared a post]"), [], set()
         shown = text or ("[" + ",".join(sorted(kinds)) + "]" if kinds else "")
         self.store.add_message(psid, "customer", shown)
-        fields: dict = {"last_customer_at": now, "followups_sent": 0}
+        fields: dict = {"last_customer_at": min(at or now, now), "followups_sent": 0}
         if referral and not ig and conv.get("source") != "ad":
             fields["source"] = "ad"
         elif ig and (referral or {}).get("ad_id") and conv.get("source") != "ig_ad":
@@ -807,11 +820,28 @@ class Bot:
             return 0
         sent = 0
         for conv in self.store.all_active():
+            psid = conv["psid"]
+            failed = self.store.kv_get(f"fu_fail:{psid}")  # "tries:next try time" after a temporary failure
+            if failed and float(failed.split(":")[1]) > now:
+                continue
             try:
                 sent += await self._followup_one(conv, now)
-            except Exception:  # e.g. the person blocked the Page: stop trying this chat, carry on with the rest
-                log.exception("follow-up failed for lead %s", hash_id(conv["psid"]))
-                self.store.update(conv["psid"], followups_sent=3)
+                if failed:
+                    self.store.kv_delete(f"fu_fail:{psid}")
+            except Exception as exc:  # one chat's problem must not stop the others
+                tries = int(failed.split(":")[0]) + 1 if failed else 1
+                if is_permanent(exc) or tries >= FOLLOWUP_MAX_TRIES:
+                    # Outside the 24 hours, or the person blocked the Page: stop trying this chat.
+                    log.warning("follow-up for lead %s stopped: %s", hash_id(psid), exc)
+                    self.store.update(psid, followups_sent=3)
+                    self.store.kv_delete(f"fu_fail:{psid}")
+                    continue
+                # Internet or Meta down for a while (24 Oct: 09:30-13:45): put it back and try again later.
+                log.warning("follow-up for lead %s failed (try %s), trying again in %s min: %s", hash_id(psid),
+                            tries, FOLLOWUP_RETRY_MINUTES, exc)
+                self.store.update(psid, followups_sent=conv.get("followups_sent") or 0,
+                                  remind_at=conv.get("remind_at"), promise_at=conv.get("promise_at"))
+                self.store.kv_set(f"fu_fail:{psid}", f"{tries}:{now + FOLLOWUP_RETRY_MINUTES * 60}")
         return sent
 
     async def _followup_one(self, conv: dict, now: float) -> int:
@@ -916,6 +946,147 @@ class Bot:
             alerted += 1
         return alerted
 
+    # ------------------------------------------------------------------ catch-up
+    async def catch_up(self, now: float | None = None) -> dict:
+        """Reads the Messenger and Instagram inbox and answers every chat where the customer wrote last, within
+        Meta's 24 hours, with a message the bot never received: the PC was off, the internet or ngrok dropped, or
+        Meta never delivered the webhook. Chats someone answered, or that a person owns, are left alone."""
+        now = now or time.time()
+        status: dict = {"at": datetime.fromtimestamp(now, self.tz).strftime("%a %d %b %H:%M"), "channels": {}}
+        if self.store.kv_get("paused") == "1" or not hasattr(self.messenger, "recent_threads"):
+            status["skipped"] = "the bot is paused" if self.store.kv_get("paused") == "1" else "no inbox access"
+            self.catchup_status = status
+            return status
+        for channel in ["fb"] + (["ig"] if self.s.instagram_enabled else []):
+            info: dict = {"chats_checked": 0, "answered": 0}
+            try:
+                threads = await self.messenger.recent_threads(channel, since=now - CATCHUP_WINDOW)
+            except Exception as exc:
+                info["error"] = _safe_error(exc)
+                log.warning("catch-up could not read %s chats: %s", channel, info["error"])
+                status["channels"][channel] = info
+                continue
+            for thread in threads:
+                info["chats_checked"] += 1
+                try:
+                    if await self._catch_up_thread(thread, now):
+                        info["answered"] += 1
+                except Exception as exc:
+                    log.exception("catch-up failed for lead %s", hash_id(thread.psid))
+                    info["failed"] = info.get("failed", 0) + 1
+                    info["error"] = _safe_error(exc)
+            status["channels"][channel] = info
+        self.catchup_status = status
+        return status
+
+    async def _catch_up_thread(self, thread: Thread, now: float) -> bool:
+        """True if the bot answered this chat now."""
+        pending: list[ThreadMessage] = []   # the customer's messages since the last real answer
+        items: list[ThreadMessage] = []     # the same, with instant automatic replies in between
+        answer, answer_auto = None, False   # the last real answer (the bot or a person)
+        for m in thread.messages:
+            quick = bool(pending) and m.ts - pending[-1].ts <= self.s.automation_echo_seconds
+            if not m.from_page:
+                pending.append(m)
+                items.append(m)
+            elif quick and not self.store.was_seen(pending[-1].mid):
+                items.append(m)  # an auto-reply or ad greeting to a message the bot never got: not an answer
+            else:
+                pending, items, answer, answer_auto = [], [], m, quick
+        if not pending:
+            if answer and not answer_auto:
+                self._note_person_reply(thread, answer, now)
+            return False
+        newest = pending[-1]
+        age = now - newest.ts
+        if age > CATCHUP_WINDOW or age < CATCHUP_MIN_AGE or self.store.was_seen(newest.mid):
+            return False  # too old for Meta, still the webhook's turn, or the bot already had it
+        conv = self.store.get(thread.psid)
+        if conv and (conv.get("last_customer_at") or 0) >= newest.ts - 60:
+            return False  # the webhook brought a message from them at about that time (the two ids can differ)
+        tries_key = f"catchup_try:{newest.mid}"
+        tries = int(self.store.kv_get(tries_key) or 0)
+        if tries >= CATCHUP_MAX_TRIES:
+            return False
+        psid = thread.psid
+        if thread.channel == "ig" and self.store.kv_get(f"chan:{psid}") != "ig":
+            self.store.kv_set(f"chan:{psid}", "ig")
+        for m in pending:
+            self.store.seen(m.mid)  # claim them: a late webhook delivery must not answer them a second time
+        before = (self.store.get(psid) or {}).get("last_bot_at") or 0
+        try:
+            await self._catch_up_answer(thread, items, pending, now)
+        except Exception:
+            if ((self.store.get(psid) or {}).get("last_bot_at") or 0) == before:  # nothing went out: try again
+                self.store.update(psid, last_customer_at=(conv or {}).get("last_customer_at"))
+                self.store.kv_set(tries_key, str(tries + 1))
+                for m in pending:
+                    self.store.unsee(m.mid)
+                if tries + 1 >= CATCHUP_MAX_TRIES:
+                    await self.notifier.alert(f"{self._lead(psid)} wrote while the bot was offline and the bot "
+                                              f"couldn't answer. Answer from the inbox.")
+            raise
+        finally:
+            self._late_sorry.discard(psid)
+        self.store.kv_delete(tries_key)
+        return ((self.store.get(psid) or {}).get("last_bot_at") or 0) > before
+
+    async def _catch_up_answer(self, thread: Thread, items: list[ThreadMessage], pending: list[ThreadMessage],
+                               now: float) -> None:
+        """Answers the missed messages as one, the way the webhook would have, with the earlier ones in the history."""
+        psid, newest = thread.psid, pending[-1]
+        autos = [i for i, m in enumerate(items) if m.from_page]
+        after_auto = items[autos[-1] + 1:] if autos else []
+        answer_msgs = after_auto or pending  # what they wrote after the auto-reply, or everything if nothing came
+        context = [m for m in items if m not in answer_msgs]
+        conv = self.store.get_or_create(psid, source="instagram" if thread.channel == "ig" else "page")
+        for m in context:
+            shown = m.text or "[" + ",".join(m.kinds or ["attachment"]) + "]"
+            self.store.add_message(psid, "bot" if m.from_page else "customer", shown)
+        auto_asked = any(m.from_page and m.text.rstrip().endswith(("؟", "?")) for m in context)
+        if (conv.get("stage") or "new") == "new" and thread.channel == "ig" and auto_asked:
+            # Business Suite's Instagram auto-reply already greeted them and asked their level and goal.
+            self.store.update(psid, stage="qualifying_level", product="a2")
+            self.store.event(psid, "opener", {"style": "auto_reply", "asked_price": False})
+            conv = self.store.get(psid) or conv
+        texts = [m.text for m in answer_msgs if m.text]
+        kinds = sorted({k for m in answer_msgs if not m.text for k in m.kinds})
+        if not texts and not kinds:
+            # Instagram doesn't say what a photo, sticker or voice note was. A person looks.
+            self.store.add_message(psid, "customer", "[attachment]")
+            self.store.update(psid, last_customer_at=newest.ts)
+            await self.notifier.alert(f"{self._lead(psid)} sent a photo, sticker or voice note while the bot was "
+                                      f"offline. Answer from the inbox.")
+            return
+        text = "\n".join(texts)
+        screenshot = bool(conv.get("payment_sent_at")) and bool(set(kinds) & {"image", "file"})
+        attachments = [{"type": k, "payload": {}} for k in kinds] if kinds and (screenshot or not texts) else []
+        if now - newest.ts >= LATE_SORRY_MINUTES * 60:
+            self._late_sorry.add(psid)
+        lock = self._locks.setdefault(psid, asyncio.Lock())
+        async with lock:
+            if await self._on_customer_message(psid, text, None, attachments, None, at=newest.ts):
+                await self._ask_brain(psid)
+        self.store.event(psid, "caught_up", {"channel": thread.channel, "messages": len(pending),
+                                             "waited_min": int((now - newest.ts) / 60)})
+
+    def _note_person_reply(self, thread: Thread, answer: ThreadMessage, now: float) -> None:
+        """A Page message the bot didn't send and never heard of (its echo was lost while the bot was offline): a
+        person answered. Step back as the echo would have, so the bot doesn't talk over them."""
+        if now - answer.ts > self.s.human_pause_hours * 3600 or self.store.was_seen(answer.mid):
+            return
+        conv = self.store.get(thread.psid) or {}
+        if answer.ts <= (conv.get("last_bot_at") or 0) + PERSON_REPLY_MARGIN:
+            return  # the bot's own message, or a person's reply the bot already knows about
+        self.store.seen(answer.mid)
+        if thread.channel == "ig":
+            self.store.kv_set(f"chan:{thread.psid}", "ig")
+        self.store.get_or_create(thread.psid, source="instagram" if thread.channel == "ig" else "page")
+        self.store.add_message(thread.psid, "human", answer.text or "[attachment]")
+        self.store.update(thread.psid, paused_until=answer.ts + self.s.human_pause_hours * 3600,
+                          last_bot_at=answer.ts, person_owns=1)
+        self.store.event(thread.psid, "human_took_over", {"via": "catch_up"})
+
     # ------------------------------------------------------------------ helpers
     async def _say(self, psid: str, text: str, quick_replies: list[tuple[str, str]] | None = None,
                    messaging_type: str = "RESPONSE") -> bool:
@@ -929,6 +1100,7 @@ class Bot:
             await self.notifier.alert(f"{self._lead(psid)} needs a person: a message had a blank from business.yaml "
                                       f"and was not sent. Fill business.yaml.")
             return False
+        text = self._with_sorry(psid, text)
         await self.messenger.send_text(psid, text, quick_replies, messaging_type)
         self.store.add_message(psid, "bot", text)
         self.store.update(psid, last_bot_at=time.time(), last_buttons=json.dumps(quick_replies or [], ensure_ascii=False))
@@ -940,10 +1112,22 @@ class Bot:
             return False
         if self.s.live_mode and (any(p in text for p in PLACEHOLDERS) or UNFILLED_RE.search(text)):
             return await self._say(psid, text)  # the same hold-back and alert as any message with a blank
+        text = self._with_sorry(psid, text)
         await self.messenger.send_link(psid, text, title, url)
         self.store.add_message(psid, "bot", f"{text}\n[{title[:20]}: {url}]")
         self.store.update(psid, last_bot_at=time.time(), last_buttons="[]")
         return True
+
+    def _with_sorry(self, psid: str, text: str) -> str:
+        """The first message of a late catch-up answer starts with an apology for the wait."""
+        if psid not in self._late_sorry:
+            return text
+        self._late_sorry.discard(psid)
+        try:
+            sorry = self.biz.text("late_sorry")
+        except KeyError:
+            sorry = "آسفين جداً على التأخير في الرد."
+        return f"{sorry}\n{text}" if sorry else text
 
     def _typed_button(self, conv: dict, text: str) -> str | None:
         """Customers often type a button's text instead of tapping it. Only the buttons they were just shown count."""
@@ -991,3 +1175,9 @@ class Bot:
     def _looks_like_opener(text: str) -> bool:
         t = normalize_text(text)
         return len(t) <= 20 or any(h in t for h in OPENER_HINTS)
+
+
+def _safe_error(exc: BaseException) -> str:
+    """An error for /health and the admin page: short, and never anything that could carry the access token."""
+    text = str(exc) or type(exc).__name__
+    return type(exc).__name__ if "access_token" in text else text[:200]

@@ -95,6 +95,15 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
   Meta's own automations (an ad greeting, an instant reply) are told apart by timing, and the bot's own
   messages by a metadata tag.
 - An alert when any customer has waited 15 minutes with no reply, from the bot or a person.
+- Catch-up (since 24 Oct 2026): every 2 minutes, and right after a start, the bot reads the Messenger and
+  Instagram inbox through the Conversations API and answers every chat where the customer wrote last, within
+  Meta's 24 hours, with a message the bot never received (the PC was off, the internet or ngrok dropped, or Meta
+  didn't deliver the webhook). Several missed messages get one answer; one more than 10 minutes late starts with
+  «آسفين جداً على التأخير في الرد». Business Suite's Instagram auto-reply doesn't count as an answer: the bot
+  continues from its question. A chat a person answered while the bot was offline is left alone and paused, as
+  if the echo had arrived. `/health` and the admin page show the last run, per channel, with any read error.
+- A follow-up that fails on a network error is tried again every 15 minutes (8 times) instead of being dropped;
+  only Meta's "outside the 24 hours" or "person unavailable" errors stop it for good.
 
 **Running it**
 - Admin page: funnel by ad cell (C1 to C5), every chat with its stage, "waiting" flags, and buttons to mark
@@ -381,6 +390,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 | `FOLLOWUP_1_MINUTES` / `FOLLOWUP_2_MINUTES` | `120` / `1200` | Follow-up timing (sent only inside team hours, 10:00-22:00) |
 | `OPENER_STYLE` | `discovery` | `discovery`: rapport, level, goal, then the offer. `price`: the price card in the first reply |
 | `UNANSWERED_ALERT_MINUTES` | `15` | Alert when a customer waits this long |
+| `CATCHUP_ENABLED` / `CATCHUP_EVERY_MINUTES` | `true` / `2` | Read the inbox and answer chats whose messages never reached the bot |
 | `AUTOMATION_ECHO_SECONDS` / `ECHO_IGNORE_APP_IDS` | `15` / empty | Telling Meta's automations from a person |
 | `AD_CELLS` | empty | Optional `ad_id:C1,ad_id:C2,...`; attributes a chat to its ad even if the customer deletes the pre-filled text |
 | `INBOX_LABELS` | `false` | Keep Business Suite labels in sync |
@@ -391,7 +401,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 ## Tests
 
 ```bash
-python -m pytest -q                      # 185 offline tests
+python -m pytest -q                      # 229 offline tests
 python -m scripts.run_evals --mock       # plumbing check with a scripted customer
 python -m scripts.run_evals              # 17 role-plays with your real model (about 150-400 calls)
 python -m scripts.run_evals --only d2_haggler
