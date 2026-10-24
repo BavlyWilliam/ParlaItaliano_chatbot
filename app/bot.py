@@ -1,7 +1,8 @@
 """The conversation engine.
 
-Fixed steps (price card, qualifying buttons, samples, payment details, payment claims) run as code, so the
-money moments never depend on a model. Free text goes to the Brain. A person can take over any chat by
+Fixed steps (opener, qualifying buttons, the offer, samples, payment details, payment claims) run as code, so the
+money moments never depend on a model. Since 24 Oct 2026 the default opener builds rapport and asks the level and
+the goal before the offer (OPENER_STYLE=discovery); OPENER_STYLE=price brings back the 17 Oct price card. Free text goes to the Brain. A person can take over any chat by
 replying from the Business Suite inbox; the bot then stays quiet in that chat.
 """
 from __future__ import annotations
@@ -41,6 +42,10 @@ REASON_PAYLOADS = {
     "REASON_OTHER": "other",
 }
 SILENT_STAGES = {"payment_claimed", "paid"}
+# Discovery flow: the stages before the offer, where a price question is answered at once (it's the second ask:
+# the opener promised the price) and the pending question is asked again.
+DISCOVERY_STAGES = {"qualifying_level", "qualifying_reason"}
+UNSURE_LEVELS = {None, "", "studying_a1", "unknown"}
 # «لسه مهتم؟» (sent once, inside Meta's 24-hour window, to people who went quiet) and the reasons behind a no
 CHECKIN_PAYLOADS = {"CHECKIN_YES": "yes", "CHECKIN_LATER": "later", "CHECKIN_NO": "no"}
 LOST_PAYLOADS = {"WHY_PRICE": "price", "WHY_TIME": "time", "WHY_OTHER_COURSE": "other_course",
@@ -197,7 +202,7 @@ class Bot:
         if known and known.get("stage") not in (None, "new"):
             self.store.event(sender, "comment_skipped", {"stage": known.get("stage")})
             return
-        text = self.biz.text("first_reply")
+        text = self.biz.text("opener" if self._discovery() else "first_reply")
         result = await self.messenger.private_reply(comment_id, text) or {}
         psid = result.get("recipient_id")
         if psid:  # their answer will arrive in Messenger: continue from the question we just asked
@@ -347,10 +352,15 @@ class Bot:
             await self._send_test(psid)  # «فين اللينك؟» right after the test came up: send it, don't promise it
             return True
         if stage == "new" and (topics or self._looks_like_opener(text)):
-            await self._first_reply(psid, daily="daily" in topics)
+            await self._first_reply(psid, daily="daily" in topics, asked_price="price" in topics)
+            return True
+        if self._discovery() and stage in DISCOVERY_STAGES and "price" in topics \
+                and not self.store.kv_get(f"price_given:{psid}"):
+            await self._price_now(psid, stage)  # never hold the price back twice
             return True
         card_at = float(self.store.kv_get(f"card_at:{psid}") or 0)
-        if intents.is_icebreaker(text) and time.time() - card_at < ICEBREAKER_WINDOW:
+        covered = not self._discovery() or not (topics - {"details"})  # the discovery opener answers no topic
+        if intents.is_icebreaker(text) and time.time() - card_at < ICEBREAKER_WINDOW and covered:
             # A second suggested question right after the card: it's already answered. Add only what's missing.
             if "daily" in topics and not self.store.kv_get(f"daily_sent:{psid}"):
                 await self._say(psid, self.biz.text("daily_line"))
@@ -360,8 +370,15 @@ class Bot:
         return False
 
     # ------------------------------------------------------------------ fixed steps
-    async def _first_reply(self, psid: str, daily: bool = False) -> None:
-        text = self.biz.text("first_reply")
+    def _discovery(self) -> bool:
+        return (self.s.opener_style or "discovery") != "price"
+
+    async def _first_reply(self, psid: str, daily: bool = False, asked_price: bool = False) -> None:
+        if self._discovery():
+            key = "opener_price" if asked_price else "opener"
+        else:
+            key = "first_reply"
+        text = self.biz.text(key)
         if daily:  # «هل يمكنني الحصول على دروس إيطالي أونلاين كل يوم؟»: answer it in the same card
             head, _, question = text.rpartition("\n")
             text = f"{head}\n{self.biz.text('daily_line')}\n{question}" if head else text
@@ -369,6 +386,67 @@ class Bot:
         await self._say(psid, text, self.biz.quick_replies("level"))
         self.store.kv_set(f"card_at:{psid}", f"{time.time()}")
         self.store.update(psid, stage="qualifying_level", product="a2")
+        self.store.event(psid, "opener", {"style": "discovery" if self._discovery() else "price",
+                                          "asked_price": asked_price})
+        if not self._discovery():
+            self.store.kv_set(f"price_given:{psid}", "card")
+
+    async def _price_now(self, psid: str, stage: str) -> None:
+        """A price question during discovery: the price at once, framed around the sessions, then the open question."""
+        text, buttons = self._pending_question(stage, "reask")
+        await self._say(psid, self.biz.text("price_card") + "\n" + text, buttons)
+        self.store.kv_set(f"price_given:{psid}", "asked")
+        self.store.event(psid, "price_on_request", {"stage": stage})
+
+    def _pending_question(self, stage: str | None, kind: str) -> tuple[str, list[tuple[str, str]]]:
+        """The discovery question still open: the level, or the goal. kind: reask | followup_1."""
+        if stage == "qualifying_reason":
+            return self.biz.text("reask_goal" if kind == "reask" else "followup_1_goal"), \
+                self.biz.quick_replies("reason")
+        return self.biz.text("reask_level" if kind == "reask" else "followup_1_level"), self.biz.quick_replies("level")
+
+    async def _ask_goal(self, psid: str, level: str) -> None:
+        product = "a1" if level == "beginner" else "a2"
+        self.store.update(psid, level=level, product=product, stage="qualifying_reason")
+        await self._say(psid, self.biz.text(f"ask_goal.{level}"), self.biz.quick_replies("reason"))
+
+    async def _send_offer(self, psid: str, summary: bool = True) -> None:
+        """The offer, once the level and the goal are known: their situation in one line, Prof. Marco and the
+        sessions, the book as the tool, the price, and a no-oriented next step (sample pages, or the free test)."""
+        conv = self.store.get(psid) or {}
+        level, reason = conv.get("level"), conv.get("reason") or ""
+        product = conv.get("product") or "a2"
+        if product not in {"bundle", "print"}:
+            product = "a1" if level == "beginner" else "a2"
+        unsure = level in UNSURE_LEVELS and product not in {"bundle", "print"}
+        templates = self.biz.raw.get("templates") or {}
+        parts = []
+        if summary and level in {"beginner", "studying_a1", "finished_a1"}:
+            goal = str((templates.get("goal") or {}).get(reason) or "")
+            parts.append(self.biz.text(f"summary.{level}", goal=goal))
+        parts.append(self.biz.text("offer_body"))
+        if unsure:
+            parts.append(self.biz.text("offer_book.unsure"))
+        elif product == "bundle":
+            parts.append(self.biz.text("offer_book.bundle"))
+        else:
+            book = self.biz.text(f"offer_book.{'a1' if product == 'a1' else 'a2'}")
+            if product == "a2":
+                book += str((templates.get("offer_unit") or {}).get(reason) or "")
+            parts.append(book)
+        price_key = "offer_price_bundle" if product == "bundle" else "offer_price"
+        parts.append(self.biz.text(price_key, price=self.biz.price_of(product)))
+        if unsure:
+            parts.append(self.biz.text("offer_close_test"))
+            buttons = self.biz.quick_replies("test_offer")
+        else:
+            parts.append(self.biz.text("offer_close"))
+            buttons = self.biz.quick_replies("samples_a1" if product in {"a1", "bundle"} else "samples_a2")
+        await self._say(psid, "\n".join(p for p in parts if p), buttons)
+        self.store.update(psid, stage="matching", product=product, qualified=1)
+        self.store.kv_set(f"price_given:{psid}", "offer")
+        self.store.event(psid, "offer_sent", {"level": level or "unknown", "reason": reason or "unknown",
+                                              "product": product})
 
     async def _forget(self, psid: str, conv: dict) -> None:
         """«احذف بياناتي»: confirm, delete everything about them, and tell the team (the Desk has their name)."""
@@ -428,7 +506,19 @@ class Bot:
         await self._label(psid, "Promised")
 
     async def _on_payload(self, psid: str, conv: dict, payload: str) -> None:
-        if payload in LEVEL_PAYLOADS:
+        discovery_tap = payload in LEVEL_PAYLOADS or payload in REASON_PAYLOADS or payload == "LEVEL_UNSURE"
+        if self._discovery() and discovery_tap and (conv.get("stage") or "new") in PAYING_STAGES:
+            await self._ask_brain(psid)  # an old level/goal button after the payment details: read it in context
+        elif self._discovery() and (payload in LEVEL_PAYLOADS or payload == "LEVEL_UNSURE"):
+            await self._ask_goal(psid, LEVEL_PAYLOADS.get(payload, "studying_a1"))
+        elif self._discovery() and payload == "REASON_OTHER" and conv.get("stage") == "qualifying_reason":
+            self.store.update(psid, reason="other")
+            await self._say(psid, self.biz.text("ask_goal_other"))  # their words, then a summary and the offer
+        elif self._discovery() and payload in REASON_PAYLOADS:
+            self.store.update(psid, reason=REASON_PAYLOADS[payload], qualified=1)
+            await self._label(psid, "Qualified")
+            await self._send_offer(psid)
+        elif payload in LEVEL_PAYLOADS:
             level = LEVEL_PAYLOADS[payload]
             if level == "beginner":
                 self.store.update(psid, level=level, product="a1", stage="matching", qualified=1)
@@ -470,7 +560,11 @@ class Bot:
         self.store.update(psid, checkin=answer, followups_sent=3)
         self.store.event(psid, "checkin_answer", {"answer": answer})
         if answer == "yes":
-            text, buttons = self._followup_1(self.store.get(psid) or conv)  # the next step from where they stopped
+            latest = self.store.get(psid) or conv
+            if self._discovery() and latest.get("stage") in DISCOVERY_STAGES:
+                text, buttons = self._pending_question(latest.get("stage"), "reask")
+            else:
+                text, buttons = self._followup_1(latest)  # the next step from where they stopped
             await self._say(psid, self.biz.text("checkin_yes") + "\n" + text, buttons)
         elif answer == "later":
             await self._say(psid, self.biz.text("checkin_later"))
@@ -648,9 +742,19 @@ class Bot:
                 await self._say(psid, decision.reply)
             await self._handoff(psid, decision.note or "model asked for a person")
             return
+        now_stage = (self.store.get(psid) or conv).get("stage")
+        if (self._discovery() and decision.action == "none" and conv.get("stage") == "qualifying_reason"
+                and decision.reason not in (None, "unknown") and now_stage not in PAYING_STAGES):
+            decision.action = "send_offer"  # the goal is known: the offer comes from the code, with the price
+        buttons: list[tuple[str, str]] = []
+        if self._discovery() and decision.action == "none" and now_stage in DISCOVERY_STAGES \
+                and decision.ends_with_question:
+            buttons = self._pending_question(now_stage, "reask")[1]  # one tap still works after a typed answer
         if decision.reply and decision.action not in {"send_payment_steps", "send_test"}:
-            await self._say(psid, decision.reply)
-        if decision.action == "send_test":
+            await self._say(psid, decision.reply, buttons)
+        if decision.action == "send_offer":
+            await self._send_offer(psid, summary=False)  # the model's reply was the summary in their words
+        elif decision.action == "send_test":
             await self._send_test(psid)  # the test text and its link button come from business.yaml
         elif decision.action == "send_samples":
             await self._send_samples(psid, (self.store.get(psid) or {}).get("product") or "a2")
@@ -778,6 +882,9 @@ class Bot:
         return 1
 
     def _followup_1(self, conv: dict) -> tuple[str, list[tuple[str, str]]]:
+        if self._discovery() and conv.get("stage") in DISCOVERY_STAGES and not conv.get("samples_sent") \
+                and not conv.get("payment_sent_at"):
+            return self._pending_question(conv.get("stage"), "followup_1")
         if conv.get("payment_sent_at"):
             text = self.biz.payment_text("followup_1_awaiting_payment", conv.get("product"),
                                          int(conv.get("pay_method") or 1))

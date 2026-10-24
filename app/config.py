@@ -19,8 +19,10 @@ PROVIDER_DEFAULTS: dict[str, dict] = {
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "model": "gemini-3.1-flash-lite",
-        "rpm": 25,      # free tier ~30 RPM for 3.1 Flash-Lite (AI Studio → Rate limit shows yours); a margin kept
-        "rpd": 1400,    # free tier ~1,500 RPD, reset at midnight Pacific (10-11 AM Cairo)
+        # AI Studio → Rate limit (24 Oct 2026, free tier, Gemini 3.1 Flash Lite): 15 RPM, 250K TPM, 500 RPD.
+        # The bot stops a little before Google does and moves on to the next provider (Groq).
+        "rpm": 12,
+        "rpd": 450,     # resets at midnight Pacific (10-11 AM Cairo)
     },
     "groq": {  # free plan: 30 RPM but only 8K tokens/min and 200K tokens/day; one reply here costs ~4K tokens
         "base_url": "https://api.groq.com/openai/v1",
@@ -120,6 +122,10 @@ class Settings:
 
     # Behaviour
     live_mode: bool = False          # False = print messages instead of sending them to Meta
+    # How the first reply sells (24 Oct 2026). "discovery": rapport first, then level and goal (one tap each),
+    # then the offer with Prof. Marco, the sessions and the price; a customer who asks the price a second time
+    # gets it at once. "price": the 17 Oct price card in the first reply.
+    opener_style: str = "discovery"
     human_pause_hours: float = 12.0  # bot stays quiet in a chat after a person replies
     followups_enabled: bool = True
     followup_1_minutes: int = 120
@@ -185,6 +191,7 @@ def load_settings() -> Settings:
         instagram_enabled=_bool("INSTAGRAM_ENABLED", False),
         ig_account_id=_env("META_IG_ACCOUNT_ID", "") or "",
         live_mode=_bool("LIVE_MODE", False),
+        opener_style=(_env("OPENER_STYLE", "discovery") or "discovery").strip().lower(),
         human_pause_hours=_float("HUMAN_PAUSE_HOURS", 12.0),
         followups_enabled=_bool("FOLLOWUPS_ENABLED", True),
         followup_1_minutes=_int("FOLLOWUP_1_MINUTES", 120),

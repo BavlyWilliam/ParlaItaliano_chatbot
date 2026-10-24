@@ -62,6 +62,9 @@ class Example:
         lines = []
         for turn in self.turns:
             (role, text), = turn.items()
+            if role == "action":  # what the code does after the line above (e.g. send_offer sends the offer)
+                lines.append(f"(action: {text})")
+                continue
             who = "Customer" if role == "customer" else "Assistant"
             lines.append(f"{who}: {fill(text, values)}")
         return "\n".join(lines)
