@@ -105,6 +105,13 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 - A person who took over a chat but hasn't answered the customer's new message for 20 minutes (`PERSON_REPLY_GRACE_MINUTES`) gets
   covered: the bot answers, takes the chat back and alerts the team; the person's next reply pauses it again.
   Chats the bot handed over itself and payment checks stay with the person.
+- The bot never asks the same question twice in a day. An answer that would end on a question it already asked goes
+  out without it; with nothing else to say, the chat goes to a person with an alert (25 Oct: «تحب تدفع بإنستاباي ولا
+  محفظة؟» went to one customer four times). «انستا», «فودافون كاش» and the like pick the payment method.
+- A Page message that arrives seconds after the customer's is a person when the chat was already going (only a
+  conversation's first message gets Meta's automatic replies). A reply on its way is dropped if a person took the chat.
+- A Business Suite label named `Admin` (`HUMAN_LABELS`) puts a chat on a person: no replies, follow-ups or stepping
+  in until the label is removed. Meta doesn't tell apps who a chat is assigned to, so the label is the switch.
 - A follow-up that fails on a network error is tried again every 15 minutes (8 times) instead of being dropped;
   only Meta's "outside the 24 hours" or "person unavailable" errors stop it for good.
 
@@ -398,6 +405,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 | `AUTOMATION_ECHO_SECONDS` / `ECHO_IGNORE_APP_IDS` | `15` / empty | Telling Meta's automations from a person |
 | `AD_CELLS` | empty | Optional `ad_id:C1,ad_id:C2,...`; attributes a chat to its ad even if the customer deletes the pre-filled text |
 | `INBOX_LABELS` | `false` | Keep Business Suite labels in sync |
+| `HUMAN_LABELS` | `Admin` | Business Suite labels that keep the bot out of a chat (empty = off; Messenger only) |
 | `COMMENTS_ENABLED` | `false` | Private replies to comments |
 | `ADMIN_TOKEN` | | Admin page and API |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | | Alerts on your phone |

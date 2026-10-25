@@ -110,17 +110,43 @@ def payment_signal(text: str, paying: bool) -> str | None:
     return None
 
 
+def method_pattern(name: str) -> re.Pattern | None:
+    """How people write a payment method: its name from business.yaml plus the usual short forms.
+    25 Oct: «رقم انستا» and «انستا» weren't read as InstaPay, so the bot asked «تحب تدفع بإنستاباي ولا محفظة؟»
+    three times. A whole word only («انستاجرام» is not InstaPay), with the attached «ب/بال/عال/و» allowed."""
+    n = normalize_text(name)
+    if not n:
+        return None
+    forms = [re.escape(n)]
+    for key, aliases in METHOD_ALIASES.items():
+        if key in n:
+            forms += aliases
+    prefix = r"(?:و)?(?:بال|عال|لل|ال|ب|ع|ل)?"
+    return re.compile(rf"(?<!\w){prefix}(?:{'|'.join(forms)})(?!\w)")
+
+
+# Keyed by a piece of the method's normalized name in business.yaml.
+METHOD_ALIASES: dict[str, list[str]] = {
+    "انستا": [r"انست[اه] ?باي", r"انست[اه]", r"insta ?pay", r"insta", r"انستاباي"],
+    "insta": [r"انست[اه] ?باي", r"انست[اه]", r"insta ?pay", r"insta"],
+    "محفظ": [r"محفظ\w*", r"محافظ", r"فودافون(?: ?كاش)?", r"كاش", r"vodafone(?: ?cash)?", r"vf ?cash",
+             r"اتصالات ?كاش", r"اورنج ?كاش", r"وي ?باي", r"e ?-?wallet", r"wallet"],
+    "wallet": [r"محفظ\w*", r"فودافون(?: ?كاش)?", r"كاش", r"vodafone(?: ?cash)?", r"e ?-?wallet", r"wallet"],
+}
+
+
 def chosen_method(text: str, names: list[str]) -> tuple[int | None, set[int]]:
     """Which payment method (1-based) a message picks, and which it refuses ("معنديش انستاباي")."""
     t = normalize_text(text)
     named: set[int] = set()
     refused: set[int] = set()
+    patterns = [method_pattern(name) for name in names]
     for clause, _ in clauses(t):
-        for i, name in enumerate(names, 1):
-            n = normalize_text(name)
-            pos = clause.find(n) if n else -1
-            if pos < 0:
+        for i, pattern in enumerate(patterns, 1):
+            match = pattern.search(clause) if pattern else None
+            if not match:
                 continue
+            pos = match.start()
             before = _words(clause[:pos])[-3:]
             if any((is_negation(w) and w != "ولا") or w in {"غير", "بدل"} for w in before):  # "X ولا Y" = X or Y
                 refused.add(i)

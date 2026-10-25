@@ -149,6 +149,12 @@ get paused right after Meta's ad greeting (the 15-second rule should prevent it)
 
 - **Inbox labels.** Set `INBOX_LABELS=true`, restart, and send a test message. If the C1 to C5, Qualified and
   Price sent labels appear in Business Suite, keep it on. If they don't, set it back to `false`.
+- **"A person has this chat" label.** Business Suite's Assign isn't visible to apps, so the team uses a label: in
+  the chat's right panel → Labels → add `Admin` (the name in `HUMAN_LABELS`). From then on the bot doesn't answer,
+  follow up or step in there; remove the label to give the chat back. Test once with your own account: add the
+  label, send a message, and check that no reply comes and the log shows `held_by_label`. If the bot answers
+  anyway, the log shows "could not read the labels": accept the Page Contact Terms (Meta asks a Page admin the
+  first time labels are used) and try again. Messenger only: Meta has no label API for Instagram chats.
 - **Comments.** Subscribe to `feed`, make sure the token has `pages_read_user_content` and
   `pages_manage_engagement`, then set `COMMENTS_ENABLED=true` and list the ad posts in `COMMENT_POST_IDS`.
   Meta allows one private reply per comment, within 7 days of the comment. The conversation continues only if
