@@ -147,6 +147,14 @@ class OpenAICompatProvider:
             raise LLMError(f"{self.name}: network error {exc!r}") from exc
 
 
+MOCK_QUESTIONS = (
+    "إيه أكتر حاجة حابب تتأكد منها قبل ما تبدأ؟",
+    "فيه حاجة تانية حابب تعرفها عن الحصص؟",
+    "تحب أوضحلك نقطة معينة في الكتاب؟",
+    "إيه اللي ممكن يخليك تبدأ الأسبوع ده؟",
+)
+
+
 class MockProvider:
     """Offline stand-in for tests and dry runs. Answers with a short, rule-following reply."""
 
@@ -167,7 +175,9 @@ class MockProvider:
     async def complete(self, messages: list[dict], temperature: float, max_tokens: int) -> str:
         self.calls.append(messages)
         last = messages[-1]["content"] if messages else ""
-        reply = {"reply": "تمام. إيه أكتر حاجة حابب تتأكد منها قبل ما تبدأ؟", "stage": "matching", "action": "none"}
+        # Different questions turn by turn, like a real model: the bot refuses to ask one question twice a day.
+        question = MOCK_QUESTIONS[(len(self.calls) - 1) % len(MOCK_QUESTIONS)]
+        reply = {"reply": f"تمام. {question}", "stage": "matching", "action": "none"}
         if any(w in last for w in ("غالي", "خصم")):
             reply = {"reply": "غالي؟", "stage": "closing", "action": "none"}
         elif any(w in last for w in ("إنسان", "حد من الفريق", "عايز أكلم حد")):

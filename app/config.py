@@ -142,6 +142,9 @@ class Settings:
     # A person took over a chat by replying from the inbox, the customer wrote again, and nobody answered for this
     # many minutes: the bot answers and takes the chat back until the person replies again (0 = never).
     person_reply_grace_minutes: float = 20.0
+    # A chat with one of these Business Suite labels belongs to a person: the bot doesn't answer, follow up or step
+    # in there until the label is removed. Meta doesn't tell apps who a chat is assigned to; a label it does tell.
+    human_labels: list[str] = field(default_factory=lambda: ["Admin"])
     inbox_labels: bool = False              # mirror C1..C5 / Qualified / Price sent into Business Suite labels
     max_reply_chars: int = 500
     # Saving the free AI quota: wait this long after a message so a burst of 2-3 messages gets one AI reply,
@@ -211,6 +214,7 @@ def load_settings() -> Settings:
         catchup_enabled=_bool("CATCHUP_ENABLED", True),
         catchup_every_minutes=_float("CATCHUP_EVERY_MINUTES", 2.0),
         person_reply_grace_minutes=_float("PERSON_REPLY_GRACE_MINUTES", 20.0),
+        human_labels=_list("HUMAN_LABELS") if _env("HUMAN_LABELS") is not None else ["Admin"],
         inbox_labels=_bool("INBOX_LABELS", False),
         max_reply_chars=_int("MAX_REPLY_CHARS", 500),
         ai_wait_seconds=_float("AI_WAIT_SECONDS", 5.0),

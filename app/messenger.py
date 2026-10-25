@@ -328,6 +328,19 @@ class Messenger(ChannelMixin):
                 self._labels[name] = created["id"]
         await self._post(f"{self._labels[name]}/label", {"user": psid})
 
+    async def labels_of(self, psid: str) -> list[str]:
+        """The Page labels on this person: the labels the team sees and sets in the Business Suite inbox.
+        Messenger only (Meta has no label API for Instagram chats)."""
+        if self.is_ig(psid):
+            return []
+        r = await self.client.get(
+            f"{self.base}/{psid}/custom_labels",
+            params={"fields": "page_label_name", "limit": 100, "access_token": self.token}, timeout=10,
+        )
+        if r.status_code >= 400:
+            raise GraphError.from_response("custom_labels", r)
+        return [str(item.get("page_label_name") or "") for item in r.json().get("data", [])]
+
     async def comment_reply(self, comment_id: str, text: str) -> None:
         r = await self.client.post(
             f"{self.base}/{comment_id}/comments", params={"access_token": self.token}, data={"message": text}, timeout=20
@@ -343,6 +356,7 @@ class DryRunMessenger(ChannelMixin):
     def __init__(self, echo: bool = False):
         self.sent: list[Sent] = []
         self.labels: list[tuple[str, str]] = []
+        self.person_labels: dict[str, list[str]] = {}  # tests set what a person put on a chat in Business Suite
         self.echo = echo
         self._init_channels()
         self._n = 0
@@ -408,3 +422,9 @@ class DryRunMessenger(ChannelMixin):
         if self.is_ig(psid):
             return
         self.labels.append((psid, name))
+        self.person_labels.setdefault(psid, []).append(name)
+
+    async def labels_of(self, psid: str) -> list[str]:
+        if self.is_ig(psid):
+            return []
+        return list(self.person_labels.get(psid, []))

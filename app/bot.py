@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta
+from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 
 from . import intents
@@ -71,6 +72,12 @@ PERSON_REPLY_MARGIN = 300   # seconds: a Page message this long after the bot's 
 # A follow-up that failed for a temporary reason (internet, Meta hiccup) is tried again, every 15 minutes, 8 times.
 FOLLOWUP_RETRY_MINUTES = 15
 FOLLOWUP_MAX_TRIES = 8
+# 25 Oct: «تحب تدفع بإنستاباي ولا محفظة؟» went to one customer four times. The bot never asks the same question twice
+# within a day: it says the rest of the message without it, or, with nothing else to say, hands the chat to a person.
+REPEAT_WINDOW = 24 * 3600
+QUESTION_RE = re.compile(r"([^.!؟?\n]*[؟?])\s*$")  # the sentence a message ends on, if it's a question
+LABEL_CACHE_SECONDS = 60     # how long a chat's Business Suite labels are trusted before they're read again
+ONGOING_WINDOW = 24 * 3600   # the Page wrote in a chat this recently: Meta's automatic replies don't come mid-chat
 
 
 class Bot:
@@ -88,6 +95,7 @@ class Bot:
         self._ai_seq = 0
         self._tasks: set[asyncio.Task] = set()
         self._late_sorry: set[str] = set()  # chats whose next message starts with an apology for the wait
+        self._label_cache: dict[str, tuple[float, str | None]] = {}  # psid -> (read at, a person label or None)
         self.catchup_status: dict = {}      # the last catch-up run, shown on /health and the admin page
         if hasattr(messenger, "channel_of"):
             messenger.channel_of = self.channel_of  # the send client needs to know who is on Instagram
@@ -168,8 +176,10 @@ class Bot:
         now = time.time()
         conv = self.store.get(psid)
         last_c = (conv or {}).get("last_customer_at")
-        if last_c and now - last_c < self.s.automation_echo_seconds:
-            # An ad greeting or an instant reply arrives within seconds of the customer's message; a person can't.
+        if last_c and now - last_c < self.s.automation_echo_seconds and not self._page_wrote_before(psid, last_c):
+            # An ad greeting or an instant reply arrives within seconds of a conversation's first message. Mid-chat,
+            # a fast Page message is a person (25 Oct: Marco sent the InstaPay number within seconds, the bot took
+            # it for an automation and kept asking which method).
             self.store.event(psid, "echo_ignored", {"app_id": app_id})
             return
         self.store.get_or_create(psid)
@@ -299,6 +309,14 @@ class Bot:
             if signal:  # a person owns this chat, but money talk can't wait for the unanswered-chat timer
                 await self.notifier.alert(f"PAYMENT: {self._lead(psid)} wrote about a payment while a person owns "
                                           f"the chat. Answer from the inbox.")
+            return
+        label = await self._person_label(psid)
+        if label:  # the team put the chat on a person in Business Suite
+            self.store.event(psid, "held_by_label", {"label": label})
+            log.info("held_by_label: lead %s has the label %s, the bot stays out", hash_id(psid), label)
+            if signal:
+                await self.notifier.alert(f"PAYMENT: {self._lead(psid)} wrote about a payment in a chat labelled "
+                                          f"{label}. Answer from the inbox.")
             return
 
         if not payload and text:
@@ -653,7 +671,8 @@ class Bot:
                                 open_key="samples_missing")
             return
         try:
-            await self._say(psid, self.biz.text("samples_caption"))
+            if not await self._say(psid, self.biz.text("samples_caption")):
+                return  # a person has the chat now: no pictures from the bot either
             for page in pages[:3]:
                 await self.messenger.send_image(psid, page)
         except Exception:
@@ -793,6 +812,15 @@ class Bot:
             return
         names = [m.name for m in self.biz.methods]
         choice, refused = intents.chosen_method(text, names)
+        if not choice and not refused:
+            # «ممكن رقم انستا؟» then «عشان حد من مصر يحولك»: the method can be in their message before this one.
+            now = time.time()
+            for h in reversed(self.store.history(psid, 8)[:-1]):
+                if h["role"] != "customer" or now - (h.get("ts") or now) > 3600:
+                    continue
+                choice, refused = intents.chosen_method(h["text"], names)
+                if choice or refused:
+                    break
         stored = int(conv.get("pay_method") or 0)
         if not choice and not refused and stored:
             choice = stored
@@ -965,6 +993,8 @@ class Bot:
             stamp = f"{conv['last_customer_at']:.0f}"
             if self.store.kv_get(f"stepped_in:{psid}") == stamp:
                 continue  # once per customer message
+            if await self._person_label(psid):
+                continue  # labelled for a person in Business Suite: the unanswered-chat alert covers it
             history = self.store.history(psid, self.s.history_messages)
             if next((h["role"] for h in reversed(history) if h["role"] != "customer"), None) != "human":
                 continue  # the last word on our side was the bot's hand-over: a person was promised
@@ -1141,6 +1171,26 @@ class Bot:
         """Sends one message. Returns False if it was held back."""
         if not text:
             return False
+        if ((self.store.get(psid) or {}).get("paused_until") or 0) > time.time():
+            # A person took the chat while this reply was on its way (their echo arrived in between).
+            self.store.event(psid, "reply_dropped", {"why": "a person has the chat"})
+            return False
+        label = await self._person_label(psid)
+        if label:
+            self.store.event(psid, "reply_dropped", {"why": f"labelled {label}"})
+            return False
+        repeated = self._repeated_question(psid, text)
+        if repeated:
+            rest = text.rstrip()[:-len(repeated)].rstrip(" \n،,:-")
+            if len(normalize_text(rest).split()) >= 3:
+                self.store.event(psid, "repeat_trimmed", {"question": repeated[:60]})
+                text, quick_replies = rest, None  # the buttons belonged to the question
+            else:
+                self.store.event(psid, "repeat_blocked", {"question": repeated[:60]})
+                if messaging_type == "RESPONSE":  # they answered and the bot didn't understand: a person does
+                    await self._handoff(psid, "the bot didn't understand their answer and would have asked the "
+                                              "same question again. Read the chat and answer from the inbox")
+                return False
         if self.s.live_mode and (any(p in text for p in PLACEHOLDERS) or UNFILLED_RE.search(text)):
             # A blank in business.yaml must never reach a customer as "[السعر]".
             log.error("held back a message with a blank placeholder: %s", text[:80])
@@ -1153,6 +1203,42 @@ class Bot:
         self.store.add_message(psid, "bot", text)
         self.store.update(psid, last_bot_at=time.time(), last_buttons=json.dumps(quick_replies or [], ensure_ascii=False))
         return True
+
+    def _repeated_question(self, psid: str, text: str) -> str:
+        """The question text ends on, if the bot (or a person) already asked it in this chat today. Else ""."""
+        mine = question_of(text)
+        if not mine:
+            return ""
+        since = time.time() - REPEAT_WINDOW
+        for h in self.store.history(psid, 30):
+            if h["role"] in ("bot", "human") and (h.get("ts") or 0) >= since and same_question(question_of(h["text"]), mine):
+                return mine
+        return ""
+
+    def _page_wrote_before(self, psid: str, before: float) -> bool:
+        """The bot or a person had written in this chat (within a day) before the customer's message at `before`."""
+        return any(h["role"] in ("bot", "human") and before - ONGOING_WINDOW <= (h.get("ts") or 0) < before
+                   for h in self.store.history(psid, 30))
+
+    async def _person_label(self, psid: str) -> str | None:
+        """The Business Suite label (HUMAN_LABELS, e.g. Admin) that gives this chat to a person, if it has one.
+        Meta doesn't show apps who a chat is assigned to, so the team marks it with a label. Read at most once a
+        minute per chat; if Meta can't be asked, the chat counts as unlabelled (the bot keeps working)."""
+        if not self.s.human_labels or not hasattr(self.messenger, "labels_of"):
+            return None
+        now = time.time()
+        cached = self._label_cache.get(psid)
+        if cached and now - cached[0] < LABEL_CACHE_SECONDS:
+            return cached[1]
+        try:
+            names = await self.messenger.labels_of(psid)
+        except Exception as exc:
+            log.warning("could not read the labels of lead %s: %s", hash_id(psid), _safe_error(exc))
+            names = []
+        wanted = {n.strip().lower() for n in self.s.human_labels}
+        found = next((n for n in names if n.strip().lower() in wanted), None)
+        self._label_cache[psid] = (now, found)
+        return found
 
     async def _say_link(self, psid: str, text: str, title: str, url: str) -> bool:
         """A message with one named button that opens url. The customer sees the label, not the long address."""
@@ -1184,7 +1270,12 @@ class Bot:
         except ValueError:
             return None
         typed = normalize_text(text)
-        return next((payload for title, payload in shown if normalize_text(title) == typed), None)
+        exact = next((payload for title, payload in shown if normalize_text(title) == typed), None)
+        if exact or len(typed.split()) > 5 or not any(p.startswith("PAY_") for _, p in shown):
+            return exact
+        # The payment buttons were just shown and they typed the method their way: «انستا», «فودافون كاش».
+        choice, _ = intents.chosen_method(text, [m.name for m in self.biz.methods])
+        return f"PAY_{choice}" if choice and any(p == f"PAY_{choice}" for _, p in shown) else None
 
     async def _label(self, psid: str, name: str) -> None:
         """Mirrors the funnel into Business Suite inbox labels (optional, INBOX_LABELS=true)."""
@@ -1223,6 +1314,27 @@ class Bot:
     def _looks_like_opener(text: str) -> bool:
         t = normalize_text(text)
         return len(t) <= 20 or any(h in t for h in OPENER_HINTS)
+
+
+def question_of(text: str) -> str:
+    """The question a message ends on (its last sentence, as written), or "" if it doesn't end on one."""
+    m = QUESTION_RE.search((text or "").strip())
+    return m.group(1).strip() if m else ""
+
+
+def _question_key(question: str) -> str:
+    t = re.sub(r"[^\w]+", " ", normalize_text(question)).strip()
+    return re.sub(r"^و(?=\S{2,})", "", t)  # «وإيه اللي...» asks the same as «إيه اللي...»
+
+
+def same_question(a: str, b: str) -> bool:
+    """Two questions that ask the same thing in (nearly) the same words."""
+    ka, kb = _question_key(a), _question_key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    return min(len(ka), len(kb)) >= 15 and SequenceMatcher(None, ka, kb).ratio() >= 0.9
 
 
 def _safe_error(exc: BaseException) -> str:
