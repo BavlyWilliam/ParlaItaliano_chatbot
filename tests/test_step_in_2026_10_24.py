@@ -1,6 +1,8 @@
 """24 Oct 2026: Marco answered Jana at 13:47, she asked how to book at 14:26, and the bot stayed out of the chat for
-12 hours while she waited. Now, 20 minutes after an unanswered message in a chat a person took over, the bot answers
-and takes the chat back. The person's next reply from the inbox pauses it again."""
+12 hours while she waited. The bot then stepped in after 20 minutes.
+1 Nov 2026 (Bavly): "if a person handles the chat, the bot should never touch that chat again". The bot no longer steps
+in, answers, follows up or reminds in a chat a person wrote in, not even after HUMAN_PAUSE_HOURS. The team gets the
+unanswered-chat alert instead, and "Bot back on" is the only way to give the chat back."""
 import dataclasses
 import time
 
@@ -23,37 +25,42 @@ async def person_took_over(bot, psid, text="اه يا فندم متاح دروس
     assert bot.store.get(psid)["person_owns"] == 1
 
 
-def test_the_bot_answers_20_minutes_after_a_person_went_quiet(settings):
+def test_the_bot_never_touches_a_chat_a_person_wrote_in(settings):
     bot, client = person_bot(settings)
 
     async def scenario():
         await person_took_over(bot, "jana")
         await bot.handle_messaging({"sender": {"id": "jana"}, "message": {"mid": "j2", "text": "وطريقة الحجز ازاى؟"}})
-        assert not bot.messenger.sent  # a person owns the chat: quiet at first
+        assert not bot.messenger.sent
         now = time.time()
-        assert await bot.step_in(now + 19 * 60) == 0
-        assert await bot.step_in(now + 21 * 60) == 1
-        out = [m for m in bot.messenger.sent if m.psid == "jana"]
-        assert len(out) == 1 and out[0].text.startswith(SORRY)
-        conv = bot.store.get("jana")
-        assert conv["person_owns"] == 0 and (conv["paused_until"] or 0) < time.time()  # the bot has the chat again
-        assert any("took over" in a and "answered" in a for a in bot.notifier.sent)
-        assert await bot.step_in(now + 30 * 60) == 0  # once per customer message
+        assert await bot.step_in(now + 21 * 60) == 0
+        assert await bot.check_unanswered(now + 20 * 60) == 1  # the team is told she's waiting
+        # Past HUMAN_PAUSE_HOURS: still the person's chat. No answer, no follow-up.
+        bot.store.update("jana", paused_until=0)
+        await bot.handle_messaging({"sender": {"id": "jana"}, "message": {"mid": "j3", "text": "حد هنا؟"}})
+        assert await bot.run_followups(now + 3 * 3600) == 0
+        assert not bot.messenger.sent
+        assert bot.store.events_of("bot_stepped_in") == []
 
     run(scenario())
     close_bot(client)
 
 
-def test_after_stepping_in_the_bot_keeps_answering_until_the_person_replies(settings):
+def test_bot_back_on_gives_the_chat_back_until_the_person_writes_again(settings):
+    from app.main import resume_chat
     bot, client = person_bot(settings)
 
     async def scenario():
         await person_took_over(bot, "c2")
+        resume_chat(bot, "c2")
         await bot.handle_messaging({"sender": {"id": "c2"}, "message": {"mid": "c2a", "text": "طيب والسعر كام؟"}})
-        await bot.step_in(time.time() + 21 * 60)
         n = len(bot.messenger.sent)
+        assert n >= 1  # the bot answers again
+        await bot.handle_messaging({"sender": {"id": PAGE}, "recipient": {"id": "c2"},
+                                    "message": {"is_echo": True, "mid": "echo-c2b", "text": "أهلاً", "app_id": "263"}})
+        bot.store.update("c2", paused_until=0)
         await bot.handle_messaging({"sender": {"id": "c2"}, "message": {"mid": "c2b", "text": "تمام وايه المواعيد؟"}})
-        assert len(bot.messenger.sent) > n  # answered at once now
+        assert len(bot.messenger.sent) == n  # the person wrote again: theirs again
 
     run(scenario())
     close_bot(client)

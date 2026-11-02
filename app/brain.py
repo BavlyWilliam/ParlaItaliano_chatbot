@@ -14,34 +14,41 @@ from .llm import LLMError, LLMRouter, parse_json_reply
 
 log = logging.getLogger("parla.brain")
 
-STAGES = {"qualifying_level", "qualifying_reason", "matching", "closing", "awaiting_payment", "not_qualified", "human"}
+STAGES = {"qualifying_level", "qualifying_reason", "qualifying_need", "matching", "closing", "awaiting_payment",
+          "not_qualified", "human"}
 ACTIONS = {"none", "send_offer", "send_samples", "send_test", "send_payment_steps", "handoff_human", "notify_human"}
-LEVELS = {"finished_a1", "studying_a1", "beginner", "unknown"}
-REASONS = {"work", "study", "travel", "school", "class", "busy", "other", "unknown"}
-PRODUCTS = {"a2", "a1", "bundle", "print", "unknown"}
+LEVELS = {"finished_a2", "finished_a1", "studying_a1", "beginner", "unknown"}
+REASONS = {"work", "study", "travel", "school", "concentrix", "italy", "class", "busy", "other", "unknown"}
+PRODUCTS = {"a2", "a1", "bundle", "conv", "conv_b1", "concentrix", "italy", "unknown"}
+NEEDS = {"speaking", "grammar", "both", "unknown"}
 
 OUTPUT_SPEC = """# Output
 Return only one JSON object and nothing else:
 {"reply": "<your message in Egyptian Arabic>",
- "stage": "<qualifying_level | qualifying_reason | matching | closing | awaiting_payment | not_qualified | human>",
+ "stage": "<qualifying_level | qualifying_reason | qualifying_need | matching | closing | awaiting_payment | not_qualified | human>",
  "action": "<none | send_offer | send_samples | send_test | send_payment_steps | handoff_human | notify_human>",
- "level": "<finished_a1 | studying_a1 | beginner | unknown>",
- "reason": "<work | study | travel | school | class | busy | other | unknown>",
- "product": "<a1 | a2 | bundle | print | unknown>",
+ "level": "<finished_a2 | finished_a1 | studying_a1 | beginner | unknown>",
+ "reason": "<work | study | travel | school | concentrix | italy | class | busy | other | unknown>",
+ "need": "<speaking | grammar | both | unknown>",
+ "product": "<a1 | a2 | bundle | conv | conv_b1 | concentrix | italy | unknown>",
  "note": "<one short English line for the human team>"}
-Actions: send_offer once you know their level and their goal, or when they ask what they get or the price again
-before the offer. Keep "reply" to one line that sums up their situation in their own words, the kind of summary they
-would answer «بالظبط» to, with no question; the code then sends the offer (Prof. Marco, the sessions, the book, the
-price) and its next step. Set level, reason and product with it.
+Actions: send_offer once you know their level, their goal and what they need most (speaking, grammar or both), or
+when they ask for the price or the packages for the third time. Keep "reply" to one line that sums up their
+situation in their own words, the kind of summary they would answer «بالظبط» to, with no question; the code then
+sends the right offer (the book package, or sessions one at a time) with its price and its next step. Set level,
+reason, need and product with it. If you know the goal but not the need, set the goal and action none: the code
+asks the need question. Never write a price yourself in your first two messages of a chat.
 send_samples only after they agree to see pages (the code sends the images).
 send_test when they want the free written level test or ask for its link; keep "reply" to one short word like
 "تمام." because the code sends the test with its link button. Never write a link yourself: links are removed.
-send_payment_steps only after they pick a payment method or clearly say they want to pay; keep "reply" to one short
-word like "تمام." because the code sends the exact amount and payment details (and asks which method if unclear).
-product: bundle = both books (A1 + A2, 8 sessions); print = PDF + printed copy. The code quotes the price of the
-product you set, so set it whenever they say which one they want.
-handoff_human as the playbook says. notify_human when they promise to pay later without a time, ask about a printed
-copy, or give the student's name and WhatsApp number for the centre."""
+send_payment_steps ONLY after they clearly say they want to book or pay («عايز أحجز», «معاكم», «أدفع إزاي») or name
+a payment method; keep "reply" to one short line like "جميل جداً." because the code sends the exact amount and
+payment details. Seeing the sample pages, «تمام», «لا» or silence are NOT a yes: never ask how they will pay then.
+product: bundle = both books (A1 + A2, 8 sessions); conv = conversation sessions A1/A2;
+conv_b1 = conversation B1; concentrix = Concentrix interview practice; italy = living in Italy with no basics.
+The code quotes the price of the product you set, so set it whenever they say which one they want.
+handoff_human as the playbook says. notify_human when they promise to pay later without a time, or give the
+student's name and WhatsApp number for the centre."""
 
 
 @dataclass
@@ -52,6 +59,7 @@ class Decision:
     level: str | None = None
     reason: str | None = None
     product: str | None = None
+    need: str | None = None
     note: str = ""
     provider: str = ""
     blocked: list[str] = field(default_factory=list)
@@ -82,6 +90,7 @@ class Brain:
         state = (
             f"stage: {conv.get('stage') or 'new'} | ad cell: {conv.get('cell') or 'unknown'} | "
             f"level: {conv.get('level') or 'unknown'} | reason: {conv.get('reason') or 'unknown'} | "
+            f"need: {conv.get('need') or 'unknown'} | "
             f"product: {conv.get('product') or 'unknown'} | samples sent: {bool(conv.get('samples_sent'))} | "
             f"payment details sent: {bool(conv.get('payment_sent_at'))}"
             + (f" (by {self.business.method(int(conv['pay_method'])).name})" if conv.get("pay_method") else "")
@@ -148,6 +157,7 @@ class Brain:
             level=_pick(data.get("level"), LEVELS),
             reason=_pick(data.get("reason"), REASONS),
             product=_pick(data.get("product"), PRODUCTS),
+            need=_pick(data.get("need"), NEEDS),
             note=str(data.get("note") or "")[:300],
             provider=provider,
         )
@@ -158,8 +168,10 @@ class Brain:
         if not reply:
             return decision
 
-        guard = check_reply(reply, self.business.product_prices(), self.max_chars,
-                            a1_has_audio=self.business.a1_has_audio)
+        allow = {"audio"} if self.business.a1_has_audio and self.business.a2_has_audio else set()
+        guard = check_reply(reply, self.business.product_prices(), self.max_chars, allow_claims=allow,
+                            a1_has_audio=self.business.a1_has_audio,
+                            session_prices=self.business.session_prices())
         decision.fixes = guard.fixes
         if guard.blocked:
             decision.blocked = guard.violations

@@ -170,7 +170,9 @@ def is_courtesy(text: str) -> bool:
 # Click-to-Messenger ads show Meta's suggested questions, and 23 of 26 ad chats on 11-12 Oct opened with one
 # of them (often two at once). They are answered by code, instantly, never with «استفسار حضرتك بخصوص ايه».
 TOPIC_PATTERNS: dict[str, re.Pattern] = {
-    "price": re.compile(r"سعر|بكام|\bكام\b|تكلفه|تكلف|التمن|تمنه|الفلوس|price|cost|how much"),
+    # «ممكن اعرف الباكدجات كلها» asks for the price too.
+    "price": re.compile(r"سعر|بكام|\bكام\b|تكلفه|تكلف|التمن|تمنه|الفلوس|price|cost|how much|"
+                        r"باكدج|باكيدج|باكدجات|الباقات|\bpackages?\b"),
     "books": re.compile(r"الكتب|كتب\b|الكتاب|كتاب|المنهج|book"),
     "daily": re.compile(r"كل يوم|يومي|يوميا|كل اليوم|daily|every day"),
     "details": re.compile(r"تفاصيل|معلومات|details|info\b|ممكن اعرف"),
@@ -226,8 +228,36 @@ BUNDLE_RE = re.compile(r"الكتابين|(?<!يوم )(?<!يوم ال)الاتن
 
 
 def wants_bundle(text: str) -> bool:
-    """'الكتابين' / 'الاتنين' / 'A1 و A2': they want both books (the 600 bundle), not one."""
+    """'الكتابين' / 'الاتنين' / 'A1 و A2': they want both books (the bundle: 500 since 1 Nov 2026), not one."""
     return bool(BUNDLE_RE.search(normalize_text(text)))
+
+
+# ---------------------------------------------------------------------------- "I want to book"
+# 1 Nov 2026: the payment question comes only after the customer says yes. "No" is not a yes, even when the AI
+# suggests payment details.
+BOOK_RE = re.compile(
+    r"(?:عايز|عاوز|عايزه|عاوزه|حابب|حابه|ممكن|نفسي|هو) ?(?:ا)?حجز|\bاحجز\b|\bهحجز\b|\bنحجز\b|"
+    r"(?:عايز|عاوز|عايزه|عاوزه|حابب|حابه) ?(?:ا)?شترك|\bهشترك\b|\bاشترك ازاي|"
+    r"ازاي (?:ا|ن)?(?:حجز|دفع|اشترك)|طريقه (?:الحجز|الدفع)|(?:ا|ن)دفع ازاي|"
+    r"ابعت(?:لي|ي|ولي)? (?:طريقه |بيانات )?(?:الحجز|الدفع|التحويل)|"
+    r"\bمعاكم\b|\bمعاكو\b|\bمعاكوا\b|(?:تمام|يلا|خلاص) (?:ن|ه)?بدا|"
+    r"(?:عايز|عاوز|عايزه|عاوزه|حابب|حابه) ?(?:ا|ن)بدا\b(?! (?:من|ب|بال|في|ايطالي))|"
+    r"\b(?:ه|ن)شتري\b|(?:عايز|عاوز|عايزه|عاوزه|حابب|حابه) ?(?:ا)?شتري|\bهاخد(?:ه|ها)\b|"
+    r"\bهاخد (?:ال)?(?:كتاب|عرض|باكدج|package)|"
+    r"\bbook(?:ing)?\b|sign me up|how (?:do|can) i pay")
+
+
+def wants_to_book(text: str) -> bool:
+    """«عايز أحجز», «ازاي أدفع», «معاكم»: the customer said yes. Not «مش عايز أحجز دلوقتي»."""
+    t = normalize_text(text)
+    for clause, _ in clauses(t):
+        m = BOOK_RE.search(clause)
+        if not m:
+            continue
+        if any(is_negation(w) and w != "ولا" for w in _words(clause[:m.start()])[-3:]):
+            continue
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------- "I'll pay tomorrow morning"

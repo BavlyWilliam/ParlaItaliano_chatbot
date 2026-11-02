@@ -20,7 +20,9 @@ STAGES = (
     "new",
     "qualifying_level",
     "qualifying_reason",
+    "qualifying_need",   # 1 Nov 2026: what they need most (speaking, grammar, both) before the offer
     "matching",
+    "scheduling",        # a per-session offer: waiting for the time that suits them, then a person confirms
     "closing",
     "awaiting_payment",
     "payment_claimed",
@@ -38,7 +40,8 @@ CONV_COLUMNS = {
     "stage": "TEXT",
     "level": "TEXT",
     "reason": "TEXT",
-    "product": "TEXT",           # a2 | a1
+    "product": "TEXT",           # a2 | a1 | bundle | print | conv | conv_b1 | concentrix | italy
+    "need": "TEXT",              # speaking | grammar | both: the probing question before the offer (1 Nov 2026)
     "qualified": "INTEGER DEFAULT 0",
     "samples_sent": "INTEGER DEFAULT 0",
     "payment_sent_at": "REAL",

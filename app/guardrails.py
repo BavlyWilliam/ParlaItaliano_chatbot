@@ -36,6 +36,8 @@ UNIT_WORDS = ("وحد", "مرحل", "مراحل", "دقيق", "دقايق", "س�
               "سن", "مستوي", "طالب", "قاعد", "جمل", "كلم", "درس", "دروس", "مره", "مرات", "%")
 CURRENCY_WORDS = {"جنيه", "جنيها", "جنية", "ج", "جم", "egp", "le", "pound", "pounds"}
 PRICE_WORDS = {"السعر", "سعر", "سعره", "سعرها", "بسعر", "المبلغ", "مبلغ", "بكام", "تمنه", "تمن", "التمن"}
+# «الحصة بـ100 جنيه» in a sentence about A1/A2 conversation is a session price, not a wrong A1 price (1 Nov 2026).
+SESSION_WORDS = ("حصه", "الحصه", "للحصه", "سيشن", "السيشن", "session", "محادثه", "conversation")
 NOT_PRICE_BEFORE = {"الوحده", "وحده", "الساعه", "ساعه", "سنه", "السنه", "صفحه", "الصفحه", "رقم", "يوم", "مستوي"}
 
 
@@ -138,9 +140,10 @@ def _claim_hits(normalized: str, a1_has_audio: bool, allow: set[str]) -> list[st
     return hits
 
 
-def _price_hits(normalized: str, prices: dict[str, str | None]) -> list[str]:
+def _price_hits(normalized: str, prices: dict[str, str | None], session_prices: set[str] | None = None) -> list[str]:
     """Every amount of money in the reply must be the price of the product it is said about."""
     allowed = {p for p in prices.values() if p}
+    session_prices = session_prices or set()
     hits: list[str] = []
     for clause, _ in clauses(normalized):
         words = WORD_RE.findall(clause)
@@ -166,11 +169,17 @@ def _price_hits(normalized: str, prices: dict[str, str | None]) -> list[str]:
             if not (money or big):
                 continue
             expected = prices.get(product) if product else None
-            if product and expected and amount != expected:
+            per_session = amount in session_prices and any(w in clause for w in SESSION_WORDS)
+            if product and expected and amount != expected and not per_session:
                 hits.append(f"price {amount} is not the {product.upper()} price")
             elif amount not in allowed:
                 hits.append(f"price {amount} not in business.yaml")
     return hits
+
+
+def mentions_money(text: str) -> bool:
+    """True if the text names an amount of money (any amount): used to keep prices out of early messages."""
+    return bool(_price_hits(normalize_text(EMOJI_RE.sub("", text or "")), {}))
 
 
 def check_reply(
@@ -179,6 +188,7 @@ def check_reply(
     max_chars: int = 500,
     allow_claims: set[str] | None = None,
     a1_has_audio: bool = False,
+    session_prices: set[str] | None = None,
 ) -> GuardResult:
     """allowed_prices: {"a2": "250", "a1": "150"} (or a plain set when the product doesn't matter)."""
     result = GuardResult(text=(text or "").strip())
@@ -199,7 +209,7 @@ def check_reply(
 
     prices = allowed_prices if isinstance(allowed_prices, dict) else {f"p{i}": p for i, p in enumerate(allowed_prices)}
     normalized = normalize_text(cleaned)
-    result.violations.extend(_price_hits(normalized, prices))
+    result.violations.extend(_price_hits(normalized, prices, session_prices))
     result.violations.extend(f"claim:{h}" for h in _claim_hits(normalized, a1_has_audio, allow_claims or set()))
 
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()

@@ -274,7 +274,7 @@ def test_checkin_goes_out_before_the_window_closes_at_night(bot):
         at = lambda h, m=0: datetime(2026, 10, 20, h, m, tzinfo=CAIRO).timestamp()  # noqa: E731
         assert await bot.run_followups(now=at(18)) == 0       # plenty of team hours left
         assert await bot.run_followups(now=at(21, 35)) == 1   # the last chance before 22:00
-        assert bot.messenger.sent[-1].text.startswith("لسه حابب")
+        assert bot.messenger.sent[-1].text.rstrip().endswith("لسه حابب تبدأ الإيطالي مع Prof. Marco؟")
 
     run(scenario())
 

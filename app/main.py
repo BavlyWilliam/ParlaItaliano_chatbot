@@ -119,6 +119,10 @@ def resume_chat(bot: Bot, psid: str) -> None:
         fields["stage"] = "awaiting_payment" if conv.get("payment_sent_at") else (
             "closing" if conv.get("samples_sent") else "matching" if conv.get("qualified") else "qualifying_level")
     bot.store.update(psid, **fields)
+    # 1 Nov 2026: a person's chat is theirs for good; "Bot back on" is the one way to give it back. The person's next
+    # message from the inbox takes it again.
+    bot.store.kv_delete(f"person_wrote:{psid}")
+    bot.store.kv_set(f"bot_back:{psid}", f"{time.time()}")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

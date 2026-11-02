@@ -30,7 +30,7 @@ def test_meta_suggested_question_gets_the_price_card_at_once(bot):
     async def scenario():
         await bot.on_customer_message("i1", PRICE_Q, None, [])
         card = bot.messenger.sent[-1]
-        assert str(TEST_PRICE) in card.text and "600" in card.text  # one book and both books
+        assert str(TEST_PRICE) in card.text and "500" in card.text  # one book and both books (1 Nov: 500)
         assert "ساعة ونص" not in card.text and "سبت" in card.text   # group sessions: Saturday, 1 hour
         assert [p for _, p in card.quick_replies][0] == "LEVEL_BEGINNER"  # 8 of 10 were beginners
         assert "بخصوص" not in card.text
@@ -63,7 +63,7 @@ def test_daily_lessons_question_is_answered_inside_the_card(bot):
     async def scenario():
         await bot.on_customer_message("i4", DAILY_Q, None, [])
         card = texts(bot)[-1]
-        assert "3 مرات" in card and "80" in card
+        assert "Conversation Sessions" in card and "100" in card  # 1 Nov: replaces the 80 private class
         assert card.rstrip().endswith("؟")  # still ends with the level question
         await bot.on_customer_message("i4", PRICE_Q, None, [])
         assert len(texts(bot)) == 1
@@ -75,7 +75,7 @@ def test_daily_lessons_as_the_second_tap_adds_only_that_line(bot):
     async def scenario():
         await bot.on_customer_message("i5", PRICE_Q, None, [])
         await bot.on_customer_message("i5", DAILY_Q, None, [])
-        assert len(texts(bot)) == 2 and "3 مرات" in texts(bot)[-1]
+        assert len(texts(bot)) == 2 and "Conversation Sessions" in texts(bot)[-1]
         await bot.on_customer_message("i5", DAILY_Q, None, [])
         assert len(texts(bot)) == 2
 
@@ -96,7 +96,7 @@ def test_place_and_price_question_gets_the_centre_card(bot):
     async def scenario():
         await bot.on_customer_message("o1", "مساء النور عايز اعرف تفاصيل عن الكورس والمكان فين وسعر الليفل", None, [])
         card = texts(bot)[-1]
-        assert "شبرا" in card and "80" in card and str(TEST_PRICE) in card
+        assert "شبرا" in card and "120" in card and str(TEST_PRICE) in card  # 1 Nov: 120 a class
         assert bot.store.get("o1")["stage"] == "offline_lead"
 
     run(scenario())
@@ -286,7 +286,7 @@ def test_both_books_are_quoted_at_the_bundle_price(bot):
         await bot.on_customer_message("b1", "عايز الكتابين", None, [])
         assert bot.store.get("b1")["product"] == "bundle"
         await bot.on_customer_message("b1", "إنستاباي", "PAY_1", [])
-        assert "600" in texts(bot)[-1] and str(TEST_PRICE) not in texts(bot)[-1]
+        assert "500" in texts(bot)[-1] and str(TEST_PRICE) not in texts(bot)[-1]  # 1 Nov: 250 + 250
 
     run(scenario())
 
@@ -296,20 +296,12 @@ def test_monday_is_not_both_books():
     assert intents.wants_bundle("الاتنين مع بعض")
 
 
-def test_printed_copy_payment_goes_to_a_person_for_the_shipping_fee(bot):
-    class WantsPrint(MockProvider):
-        async def complete(self, messages, temperature, max_tokens):
-            return json.dumps({"reply": "تمام.", "action": "send_payment_steps", "stage": "awaiting_payment",
-                               "product": "print"}, ensure_ascii=False)
-
-    async def scenario():
-        await bot.on_customer_message("b2", PRICE_Q, None, [])
-        bot.brain.router.providers = [WantsPrint()]
-        await bot.on_customer_message("b2", "عايز النسخة المطبوعة وهدفع", None, [])
-        assert any("shipping" in a for a in bot.notifier.sent)
-        assert not bot.store.get("b2")["payment_sent_at"]
-
-    run(scenario())
+def test_there_are_no_printed_copies_any_more(bot):
+    """1 Nov 2026 (Bavly): forget the printed copies. The book comes digital, with the Audio Books and the sessions."""
+    from app.brain import PRODUCTS
+    facts = bot.biz.facts_block()
+    assert "PRINTED" not in facts and "مفيش نسخة مطبوعة" in facts
+    assert "print" not in PRODUCTS and "print" not in bot.brain.system_prompt({}, "").split("product:")[-1][:200]
 
 
 # ---------------------------------------------------------------------- facts that must stay consistent

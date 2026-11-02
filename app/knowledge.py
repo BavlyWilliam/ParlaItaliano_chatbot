@@ -21,8 +21,11 @@ PLACEHOLDER = {
     "test_url": "[لينك الاختبار]",
 }
 
-# Products a chat can end up buying. "bundle" = A1 + A2 with 8 sessions; "print" = PDF + printed copy.
-PRODUCTS = ("a2", "a1", "bundle", "print")
+# Products a chat can end up buying. "bundle" = A1 + A2 with 8 sessions. (No printed copy since 1 Nov 2026.)
+# Since 1 Nov 2026 also sessions sold one at a time (business.yaml "packages"): conv = conversation A1/A2,
+# conv_b1 = conversation B1, concentrix = Concentrix interview practice, italy = living in Italy, no basics yet.
+PRODUCTS = ("a2", "a1", "bundle", "conv", "conv_b1", "concentrix", "italy")
+SESSION_PRODUCTS = ("conv", "conv_b1", "concentrix", "italy")
 
 # With one payment method, "بـX ولا {method_2}" becomes "بـX".
 _SECOND_METHOD_RE = re.compile(r"\s*(?:ولا|أو|او)\s*\{method_2\}")
@@ -95,11 +98,19 @@ class Business:
     def bundle_price(self) -> str | None:
         return self.extra_prices().get("bundle")
 
+    def package(self, product: str) -> dict[str, Any]:
+        """A per-session offer from business.yaml "packages" (conv, conv_b1, concentrix, italy)."""
+        return dict((self.raw.get("packages") or {}).get(product) or {})
+
+    def session_price(self, product: str) -> str | None:
+        """The price of one session of a per-session offer, or None when business.yaml leaves it empty."""
+        return _fmt_price(self.package(product).get("price"))
+
     def price_of(self, product: str | None) -> str:
+        if product in SESSION_PRODUCTS:
+            return self.session_price(product) or PLACEHOLDER["a2_price"]
         if product == "bundle":
             return self.bundle_price or PLACEHOLDER["bundle_price"]
-        if product == "print" and self.extra_prices().get("printed_copy"):
-            return self.extra_prices()["printed_copy"]
         price = self.a1_price if product == "a1" else self.a2_price
         return price or PLACEHOLDER["a1_price" if product == "a1" else "a2_price"]
 
@@ -168,7 +179,6 @@ class Business:
             "method_1": self.method_1,
             "method_2": self.method_2,
             "a1_includes": products["a1"].get("includes") or PLACEHOLDER["a1_includes"],
-            "printed_copy": products["a2"].get("printed_copy") or "",
             "agent_name": self.raw.get("agent_name") or "",
             "hours_start": self.hours.get("start", "10:00"),
             "hours_end": self.hours.get("end", "22:00"),
@@ -183,16 +193,31 @@ class Business:
             "offline_includes": str(offline.get("includes") or ""),
             "test_url": self.placement_test_url or PLACEHOLDER["test_url"],
             "test_minutes": str(links.get("placement_test_minutes") or 20),
+            # Per-session offers (1 Nov 2026). Empty when business.yaml has no price: the templates that use
+            # them are only sent when the price is set.
+            "conv_price": self.session_price("conv") or "",
+            "b1_price": self.session_price("conv_b1") or "",
+            "concentrix_price": self.session_price("concentrix") or "",
+            "italy_price": self.session_price("italy") or "",
         }
 
     def extra_prices(self) -> dict[str, str]:
-        """Other amounts the bot may say (bundle, printed copy, private class...), from business.yaml."""
+        """Other amounts the bot may say (bundle, offline class, speaking test...), from business.yaml."""
         out: dict[str, str] = {}
         for key, value in (self.raw.get("extra_prices") or {}).items():
             price = _fmt_price(value)
             if price and str(key) not in ("a1", "a2"):
                 out[str(key)] = price
+        for key in SESSION_PRODUCTS:  # the per-session offers are prices the bot may say too
+            price = self.session_price(key)
+            if price:
+                out.setdefault(f"session_{key}", price)
         return out
+
+    def session_prices(self) -> set[str]:
+        """Prices that are per session: «100 جنيه للحصة» about A1/A2 conversation must not read as a wrong A1 price."""
+        prices = {self.session_price(k) for k in SESSION_PRODUCTS} | {self.extra_prices().get("offline_class")}
+        return {p for p in prices if p}
 
     def allowed_prices(self) -> set[str]:
         return {p for p in (self.a2_price, self.a1_price) if p} | set(self.extra_prices().values())
@@ -203,6 +228,12 @@ class Business:
     @property
     def a1_has_audio(self) -> bool:
         includes = normalize_text(str(self.raw["products"]["a1"].get("includes") or ""))
+        return any(w in includes for w in ("تسجيل", "صوت", "audio", "اوديو"))
+
+    @property
+    def a2_has_audio(self) -> bool:
+        """1 Nov 2026: both books come with the Audio Books (Prof. Marco's voice) and 4 sessions."""
+        includes = normalize_text(str(self.raw["products"]["a2"].get("includes") or ""))
         return any(w in includes for w in ("تسجيل", "صوت", "audio", "اوديو"))
 
     # ---- templates ----------------------------------------------------
@@ -239,19 +270,32 @@ class Business:
         facts = "\n".join(f"- {f}" for f in self.raw.get("facts", []))
         units = "\n".join(f"- الوحدة {k}: {v}" for k, v in self.raw.get("units", {}).items())
         v = self.values()
-        printed = v["printed_copy"] or "مفيش تفاصيل عن نسخة مطبوعة: لو حد سأل، حوّل لشخص من الفريق."
         methods = " أو ".join(m.name for m in self.methods) or v["method_1"]
         sessions = (f"SESSIONS: {v['session_slot']}، {v['session_length']}، مجموعة {v['group_max']} بحد أقصى.\n"
                     if v["session_length"] else "")
         offline = (f"OFFLINE CENTRE: {v['offline_place']}، الحصة {v['offline_length']} بـ{v['offline_price']} جنيه، "
                    f"شاملة {v['offline_includes']}. المواعيد بيبعتها حد من الفريق.\n" if v["offline_place"] else "")
+        a2_includes = self.raw["products"]["a2"].get("includes") or v["a1_includes"]
+        per_session = []
+        for key, label in (("conv", "CONVERSATION A1/A2 (product=conv)"),
+                           ("conv_b1", "CONVERSATION B1 (product=conv_b1)"),
+                           ("concentrix", "CONCENTRIX INTERVIEW (product=concentrix)"),
+                           ("italy", "LIVING IN ITALY, NO BASICS (product=italy)")):
+            pkg = self.package(key)
+            if not pkg:
+                continue
+            price = self.session_price(key)
+            said = f"{price} جنيه للحصة" if price else "السعر بيقوله حد من الفريق (مش متحدد هنا، متقولش رقم)"
+            per_session.append(f"{label}: {pkg.get('about') or ''} {said}. {pkg.get('where') or ''}".strip())
+        per_session_block = ("PER-SESSION OFFERS (no book; sessions booked one by one; the team sets the times):\n"
+                             + "\n".join(per_session) + "\n") if per_session else ""
         return (
             f"PRODUCT A1 (للمبتدئين، ودي بداية معظم الناس): {self.raw['products']['a1']['name']}. "
-            f"السعر {v['a1_price']} جنيه. بيشمل: {v['a1_includes']}.\n"
-            f"PRODUCT A2 (للي خلص A1): {self.raw['products']['a2']['name']}. السعر {v['a2_price']} جنيه. "
-            f"PDF على واتساب بعد الدفع، خلال {v['a2_delivery']}.\n"
+            f"السعر {v['a1_price']} جنيه للمستوى كله، بيتدفع مرة واحدة. بيشمل: {v['a1_includes']}.\n"
+            f"PRODUCT A2 (للي خلص A1): {self.raw['products']['a2']['name']}. السعر {v['a2_price']} جنيه للمستوى كله. "
+            f"بيشمل: {a2_includes}. الكتاب والـ Audio Books على واتساب بعد الدفع، خلال {v['a2_delivery']}.\n"
             f"BUNDLE (product=bundle): الكتابين A1 وA2 مع 8 حصص بـ{v['bundle_price']} جنيه.\n"
-            f"PRINTED COPY (product=print): {printed}\n"
+            f"{per_session_block}"
             f"{sessions}{offline}"
             f"PAYMENT METHODS: {methods} (التفاصيل بيبعتها الكود، مش إنت).\n"
             f"FACTS (you may only use these):\n{facts}\n"

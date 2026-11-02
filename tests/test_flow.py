@@ -13,11 +13,12 @@ def test_full_sale_with_buttons(bot):
         assert conv["cell"] == "C3" and conv["stage"] == "qualifying_level"
         first = bot.messenger.sent[-1]
         assert str(TEST_PRICE) in first.text
-        assert [p for _, p in first.quick_replies] == ["LEVEL_BEGINNER", "LEVEL_UNSURE", "LEVEL_DONE", "OFFLINE"]
+        assert [p for _, p in first.quick_replies] == ["LEVEL_BEGINNER", "LEVEL_UNSURE", "LEVEL_DONE",
+                                                       "LEVEL_A2_DONE", "OFFLINE"]
 
         await bot.on_customer_message(psid, "خلصت A1", "LEVEL_DONE", [])
         assert bot.store.get(psid)["stage"] == "qualifying_reason"
-        assert len(bot.messenger.sent[-1].quick_replies) == 5
+        assert len(bot.messenger.sent[-1].quick_replies) == 7  # 1 Nov: + Concentrix, living in Italy
 
         await bot.on_customer_message(psid, "شغل", "REASON_WORK", [])
         conv = bot.store.get(psid)
@@ -27,8 +28,12 @@ def test_full_sale_with_buttons(bot):
         conv = bot.store.get(psid)
         assert conv["stage"] == "closing" and conv["samples_sent"] == 1
         assert [m.kind for m in bot.messenger.sent[-4:]] == ["text", "image", "image", "text"]
-        assert [p for _, p in bot.messenger.sent[-1].quick_replies] == ["PAY_1", "PAY_2", "QUESTION"]
+        # 1 Nov 2026: after the pages, their opinion; the payment question waits for a yes
+        assert [p for _, p in bot.messenger.sent[-1].quick_replies] == ["BOOK_NOW", "QUESTION"]
+        assert "تدفع" not in bot.messenger.sent[-1].text
 
+        await bot.on_customer_message(psid, "عجبني، عايز أحجز", "BOOK_NOW", [])
+        assert [p for _, p in bot.messenger.sent[-1].quick_replies] == ["PAY_1", "PAY_2", "QUESTION"]
         await bot.on_customer_message(psid, "إنستاباي", "PAY_1", [])
         assert "حساب الاختبار 1" in bot.messenger.sent[-1].text
         assert str(TEST_PRICE) in bot.messenger.sent[-1].text
