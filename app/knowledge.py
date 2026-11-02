@@ -158,6 +158,11 @@ class Business:
         return self.raw.get("hours", {"timezone": "Africa/Cairo", "start": "10:00", "end": "22:00"})
 
     @property
+    def always_open(self) -> bool:
+        """2 Nov 2026: no team hours for customers. start/end only time the bot's own follow-ups."""
+        return bool(self.hours.get("always_open"))
+
+    @property
     def placement_test_url(self) -> str:
         return str((self.raw.get("links") or {}).get("placement_test_url") or "").strip()
 

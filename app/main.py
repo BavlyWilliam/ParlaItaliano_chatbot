@@ -125,6 +125,15 @@ def resume_chat(bot: Bot, psid: str) -> None:
     bot.store.kv_set(f"bot_back:{psid}", f"{time.time()}")
 
 
+async def _answer_waiting(bot: Bot, psid: str) -> bool:
+    """After giving a chat back to the bot: answer the customer's unanswered last message. Never fails the click."""
+    try:
+        return await bot.answer_waiting(psid)
+    except Exception:
+        log.exception("could not answer the waiting message of lead %s", hash_id(psid))
+        return False
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
 
@@ -258,7 +267,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not psid:
                 raise HTTPException(status_code=404, detail="unknown lead")
             resume_chat(app.state.bot, psid)
-            return {"resumed": lead}
+            answered = await _answer_waiting(app.state.bot, psid)
+            return {"resumed": lead, "answered": answered}
         store.kv_set("paused", "0")
         return {"paused": False}
 
@@ -276,7 +286,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         elif outcome == "closed":
             bot.store.update(psid, stage="closed")
         elif outcome == "resume":
+            # 2 Nov 2026: the button lifted the pause but the customer's waiting message stayed unanswered (the
+            # webhook had already seen it, so catch-up skipped it too). Answer it now.
             resume_chat(bot, psid)
+            bot.store.event(psid, "marked", {"outcome": outcome})
+            await _answer_waiting(bot, psid)
+            return psid
+        elif outcome == "bot_owns":
+            # 2 Nov 2026: the bot answers this chat for good (test chats, chats nobody wants), even if a person
+            # writes in it. The customer's unanswered last message is answered now.
+            resume_chat(bot, psid)
+            bot.set_bot_owns(psid, True)
+            bot.store.event(psid, "marked", {"outcome": outcome})
+            await _answer_waiting(bot, psid)
+            return psid
+        elif outcome == "bot_normal":
+            bot.set_bot_owns(psid, False)
         else:
             raise HTTPException(status_code=400, detail="unknown outcome")
         bot.store.event(psid, "marked", {"outcome": outcome})
@@ -415,8 +440,11 @@ def _render_admin(bot: Bot, settings: Settings) -> str:
     for c in store.recent(150):
         lead = hash_id(c["psid"])
         waiting = c.get("last_customer_at") and (not c.get("last_bot_at") or c["last_bot_at"] < c["last_customer_at"])
-        paused_chat = (c.get("paused_until") or 0) > now
+        bot_only = bot.bot_owns(c["psid"])
+        paused_chat = bot.person_has(c["psid"], c, now)
         flags = []
+        if bot_only:
+            flags.append("<b>bot always</b>")
         if waiting:
             flags.append("<b class=warn>waiting</b>")
         if paused_chat:
@@ -429,7 +457,15 @@ def _render_admin(bot: Bot, settings: Settings) -> str:
         )
         if paused_chat:
             buttons += (f"<form method=post action=/admin/mark><input type=hidden name=lead value={lead}>"
-                        f"<input type=hidden name=outcome value=resume><button>Bot back on</button></form>")
+                        f"<input type=hidden name=outcome value=resume><button title='The bot answers until a person "
+                        f"writes in the chat again'>Bot back on</button></form>")
+        mode, mode_label, mode_tip = (("bot_normal", "Normal (person can take over)",
+                                       "A person writing in the chat takes it over again") if bot_only else
+                                      ("bot_owns", "Bot always",
+                                       "The bot handles this chat for good, even if someone writes from the inbox"))
+        buttons += (f"<form method=post action=/admin/mark><input type=hidden name=lead value={lead}>"
+                    f"<input type=hidden name=outcome value={mode}><button title='{mode_tip}'>{mode_label}</button>"
+                    f"</form>")
         last_text = store.last_customer_text(c["psid"])
         chat_rows.append(
             f"<tr><td><code>{lead}</code></td><td>{e(c.get('cell') or '')}</td><td>{e(c.get('source') or '')}</td>"

@@ -51,6 +51,15 @@ handoff_human as the playbook says. notify_human when they promise to pay later 
 student's name and WhatsApp number for the centre."""
 
 
+# 2 Nov 2026: a lead quoted 350 on 24 Oct came back; the model copied 350 from the chat and the guard blocked it,
+# so the customer got the "team is closed" message and nothing else.
+PRICE_NOTE = ("Older messages in this chat may show prices that are no longer valid (for example 350 or 600). "
+              "Only the prices in «What you know» are current. Never repeat an old amount; if the customer was "
+              "told a different amount before, say plainly that the price is now the current one.")
+PRICE_RETRY = ("Your draft was not sent: {problems}. The current prices are: {prices}. Older amounts in the chat "
+               "are no longer valid. Write the same reply again with the current price only, in the same JSON format.")
+
+
 @dataclass
 class Decision:
     reply: str
@@ -83,6 +92,11 @@ class Brain:
         self.tz = ZoneInfo(tz)
         self.max_wait = max_wait
 
+    def _hours_line(self, values: dict) -> str:
+        if self.business.always_open:
+            return "The team answers at any time; never tell the customer about opening hours."
+        return f"Team hours: {values['hours_start']} to {values['hours_end']}."
+
     def system_prompt(self, conv: dict, latest: str) -> str:
         values = self.business.values()
         examples = self.business.pick_examples(conv.get("cell"), latest)
@@ -104,8 +118,8 @@ class Brain:
         now = datetime.now(self.tz).strftime("%A %H:%M")
         return (
             f"{self.business.playbook_text()}\n\n# What you know\n{self.business.facts_block()}\n\n"
-            f"# Conversation state\n{state}\nCairo time now: {now}. Team hours: "
-            f"{values['hours_start']} to {values['hours_end']}.\n\n"
+            f"# Conversation state\n{state}\nCairo time now: {now}. {self._hours_line(values)}\n\n"
+            f"# Prices\n{PRICE_NOTE}\n\n"
             f"# Worked examples (adapt the moves; never copy facts that don't fit)\n{rendered}\n\n{OUTPUT_SPEC}"
         )
 
@@ -168,11 +182,20 @@ class Brain:
         if not reply:
             return decision
 
-        allow = {"audio"} if self.business.a1_has_audio and self.business.a2_has_audio else set()
-        guard = check_reply(reply, self.business.product_prices(), self.max_chars, allow_claims=allow,
-                            a1_has_audio=self.business.a1_has_audio,
-                            session_prices=self.business.session_prices())
-        decision.fixes = guard.fixes
+        guard = self._guard(reply)
+        if guard.blocked and all(v.startswith("price") for v in guard.violations):
+            # Only a wrong amount (usually an old price still in the chat): one rewrite with the current prices
+            # beats handing the chat to a person for hours.
+            retried = await self._retry_price(msgs, raw, guard.violations)
+            if retried:
+                data2 = parse_json_reply(retried)
+                reply2 = str(data2.get("reply") or "").strip()
+                guard2 = self._guard(reply2) if reply2 else None
+                if guard2 is not None and not guard2.blocked:
+                    log.info("price rewrite accepted (first draft: %s)", guard.violations)
+                    decision.fixes = [*guard2.fixes, f"rewrote {guard.violations}"]
+                    reply, guard = reply2, guard2
+        decision.fixes = decision.fixes or guard.fixes
         if guard.blocked:
             decision.blocked = guard.violations
             decision.note = f"blocked {guard.violations}; draft was: {reply[:200]}"
@@ -182,3 +205,20 @@ class Brain:
         decision.reply = guard.text
         decision.ends_with_question = guard.ends_with_question
         return decision
+
+    def _guard(self, reply: str):
+        allow = {"audio"} if self.business.a1_has_audio and self.business.a2_has_audio else set()
+        return check_reply(reply, self.business.product_prices(), self.max_chars, allow_claims=allow,
+                           a1_has_audio=self.business.a1_has_audio,
+                           session_prices=self.business.session_prices())
+
+    async def _retry_price(self, msgs: list[dict], raw: str, problems: list[str]) -> str:
+        prices = ", ".join(f"{k.upper()} {v}" for k, v in self.business.product_prices().items() if v)
+        fix = msgs + [{"role": "assistant", "content": raw},
+                      {"role": "user", "content": PRICE_RETRY.format(problems="; ".join(problems), prices=prices)}]
+        try:
+            text, _ = await self.router.complete(fix, self.temperature, self.max_tokens)
+            return text
+        except LLMError as exc:
+            log.warning("price rewrite failed: %s", exc)
+            return ""

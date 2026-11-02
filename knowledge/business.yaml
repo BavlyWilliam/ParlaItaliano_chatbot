@@ -109,6 +109,10 @@ links:
 
 hours:
   timezone: "Africa/Cairo"
+  # 2 Nov 2026: always_open = the bot answers customers at any hour and never says "we open at 10:00".
+  # start/end now only limit what the bot sends unasked (follow-ups, «لسه مهتم؟») and the alerts to the team,
+  # so nobody is messaged at 3 AM. Set always_open: false to bring back the 10:00-22:00 team hours.
+  always_open: true
   start: "10:00"
   end: "22:00"
 

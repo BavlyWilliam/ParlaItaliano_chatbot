@@ -199,6 +199,10 @@ class Bot:
             self.store.event(psid, "echo_ignored", {"app_id": app_id})
             return
         self.store.get_or_create(psid)
+        if self.bot_owns(psid):
+            self.store.add_message(psid, "human", message.get("text") or "[attachment]")
+            self.store.event(psid, "echo_in_bot_chat", {"app_id": app_id})
+            return
         if not last_c:
             # No customer message on record: a chat from before the bot, or a greeting sent just before the
             # customer's first message. Treat it as a person; the next customer message undoes it if it comes
@@ -324,7 +328,7 @@ class Bot:
 
         if self.store.kv_get("paused") == "1":
             return
-        if (conv.get("paused_until") or 0) > now or conv.get("stage") in SILENT_STAGES or self.person_wrote(psid):
+        if conv.get("stage") in SILENT_STAGES or self.person_has(psid, conv, now):
             # 1 Nov 2026: a chat a person wrote in is theirs for good, not only for HUMAN_PAUSE_HOURS. The
             # unanswered-chat alert tells them the customer is waiting.
             if signal:  # a person owns this chat, but money talk can't wait for the unanswered-chat timer
@@ -363,10 +367,46 @@ class Bot:
         last = next((h["text"] for h in reversed(self.store.history(psid, 4)) if h["role"] == "bot"), "")
         return last.rstrip().endswith(("؟", "?"))
 
+    def bot_owns(self, psid: str) -> bool:
+        """2 Nov 2026: "Bot always" on the admin page (test chats, chats nobody wants to take). The bot answers here
+        whatever happens: a person writing from the inbox, a hand-over, the Admin label. Alerts still go out."""
+        return self.store.kv_get(f"bot_owns:{psid}") == "1"
+
+    def set_bot_owns(self, psid: str, on: bool) -> None:
+        if on:
+            self.store.kv_set(f"bot_owns:{psid}", "1")
+            self.store.kv_delete(f"person_wrote:{psid}")
+            self.store.update(psid, paused_until=0, person_owns=0)
+        else:
+            self.store.kv_delete(f"bot_owns:{psid}")
+        self.store.event(psid, "bot_owns" if on else "bot_owns_off", {})
+
+    def person_has(self, psid: str, conv: dict | None = None, now: float | None = None) -> bool:
+        """A person owns this chat: the bot doesn't write in it."""
+        if self.bot_owns(psid):
+            return False
+        conv = conv if conv is not None else (self.store.get(psid) or {})
+        now = now or time.time()
+        return bool(conv.get("person_owns") or (conv.get("paused_until") or 0) > now or self.person_wrote(psid))
+
+    async def answer_waiting(self, psid: str) -> bool:
+        """After "Bot always": answer the customer's last message if it is still unanswered (within Meta's 24 h)."""
+        conv = self.store.get(psid) or {}
+        last_c, last_b = conv.get("last_customer_at") or 0, conv.get("last_bot_at") or 0
+        history = self.store.history(psid, 4)
+        if not history or history[-1]["role"] != "customer" or last_b > last_c or time.time() - last_c > 23.5 * 3600:
+            return False
+        if conv.get("stage") in SILENT_STAGES or self.store.kv_get("paused") == "1":
+            return False
+        await self._ask_brain(psid)
+        return True
+
     def person_wrote(self, psid: str) -> bool:
         """A person (Marco, Bavly) wrote in this chat from the inbox: it's theirs, and the bot never writes there again.
         An ad greeting or instant reply that only looked like a person doesn't count, and "Bot back on" (the admin
         page) gives the chat back until the person writes again."""
+        if self.bot_owns(psid):
+            return False
         if self.store.kv_get(f"person_wrote:{psid}"):
             return True
         if self.store.kv_get(f"echo_auto:{psid}") or self.store.kv_get(f"bot_back:{psid}"):
@@ -830,7 +870,7 @@ class Bot:
         """At the time they asked for (even outside team hours: they chose it). Once."""
         psid = conv["psid"]
         self.store.update(psid, remind_at=None)
-        owned = conv.get("person_owns") or (conv.get("paused_until") or 0) > now or self.person_wrote(psid)
+        owned = self.person_has(psid, conv, now)
         if owned or now - (conv.get("last_customer_at") or 0) > 23.5 * 3600 or self.store.kv_get("paused") == "1":
             await self.notifier.alert(f"REMIND: {self._lead(psid)} asked for a reminder about "
                                       f"{conv.get('remind_note') or 'the course'} now. Send it by hand from the inbox.")
@@ -1091,6 +1131,11 @@ class Bot:
                        closed_key: str = "handoff_closed", say: bool = True) -> None:
         if say:
             await self._say(psid, self.biz.text(open_key if self.within_hours() else closed_key))
+        if self.bot_owns(psid):
+            self.store.event(psid, "handoff", {"why": why, "bot_owns": True})
+            await self.notifier.alert(f"{self._lead(psid)} (bot-only chat, the bot keeps answering) would have gone "
+                                      f"to a person: {why}")
+            return
         self.store.update(psid, paused_until=time.time() + self.s.human_pause_hours * 3600, person_owns=1)
         self.store.event(psid, "handoff", {"why": why})
         await self.notifier.alert(f"{self._lead(psid)} needs a person: {why}")
@@ -1133,7 +1178,7 @@ class Bot:
             return await self._reminder_due(conv, now)
         if conv.get("promise_at"):
             return await self._promise_due(conv, now)
-        if conv.get("person_owns") or (conv.get("paused_until") or 0) > now or self.person_wrote(psid):
+        if self.person_has(psid, conv, now):
             return 0  # a person's chat: no follow-ups from the bot, ever (1 Nov 2026)
         if conv.get("stage") in {"new", "lost", "lost_reason_pending"} | SILENT_STAGES or conv.get("checkin"):
             return 0
@@ -1142,7 +1187,7 @@ class Bot:
             return 0  # never wrote, or it's our turn (the unanswered-chat check covers that)
         since_customer = now - last_c
         done = conv.get("followups_sent") or 0
-        if not self.within_hours(now):
+        if not self.in_send_window(now):
             return 0
         if since_customer > 48 * 3600:
             if done < 3:
@@ -1170,7 +1215,7 @@ class Bot:
         """True if, after the next half hour, there's no time inside team hours before Meta's window closes."""
         t = now + 1800
         while t < window_closes:
-            if self.within_hours(t):
+            if self.in_send_window(t):
                 return False
             t += 1800
         return True
@@ -1184,7 +1229,7 @@ class Bot:
         last_c = conv.get("last_customer_at") or 0
         if conv.get("screenshot_at") or conv.get("stage") in SILENT_STAGES:
             return 0
-        owned = conv.get("person_owns") or (conv.get("paused_until") or 0) > now or self.person_wrote(psid)
+        owned = self.person_has(psid, conv, now)
         if owned or now - last_c > 23.5 * 3600 or self.store.kv_get("paused") == "1":
             await self.notifier.alert(f"PROMISE: {self._lead(psid)} said they'd pay {conv.get('promise_said') or ''} "
                                       f"and no screenshot came. Follow up by hand from the inbox.")
@@ -1213,7 +1258,7 @@ class Bot:
     async def check_unanswered(self, now: float | None = None) -> int:
         """Alerts a person, once per customer message, when a chat has waited too long for any reply."""
         now = now or time.time()
-        if not self.within_hours(now):
+        if not self.in_send_window(now):
             return 0
         waited = self.s.unanswered_alert_minutes * 60
         alerted = 0
@@ -1424,7 +1469,7 @@ class Bot:
             return False
         self._note_person_reply(thread, answer, now)
         conv = self.store.get_or_create(psid, source="instagram" if thread.channel == "ig" else "page")
-        owned = conv.get("person_owns") or (conv.get("paused_until") or 0) > now
+        owned = not self.bot_owns(psid) and (conv.get("person_owns") or (conv.get("paused_until") or 0) > now)
         if not owned and (conv.get("stage") or "new") != "new":
             return False  # an old reply of a person's; the bot has run this chat since: answer as usual
         for m in pending:
@@ -1441,6 +1486,8 @@ class Bot:
         """A Page message the bot didn't send and never heard of (its echo was lost while the bot was offline): a
         person answered. Step back as the echo would have, so the bot doesn't talk over them."""
         if now - answer.ts > self.s.human_pause_hours * 3600 or self.store.was_seen(answer.mid):
+            return
+        if self.bot_owns(thread.psid):
             return
         conv = self.store.get(thread.psid) or {}
         if answer.ts <= (conv.get("last_bot_at") or 0) + PERSON_REPLY_MARGIN:
@@ -1461,7 +1508,7 @@ class Bot:
         """Sends one message. Returns False if it was held back."""
         if not text:
             return False
-        if ((self.store.get(psid) or {}).get("paused_until") or 0) > time.time() or self.person_wrote(psid):
+        if self.person_has(psid):
             # A person took the chat while this reply was on its way (their echo arrived in between), or wrote in it
             # earlier: a person's chat is theirs for good (1 Nov 2026).
             self.store.event(psid, "reply_dropped", {"why": "a person has the chat"})
@@ -1515,7 +1562,7 @@ class Bot:
         """The Business Suite label (HUMAN_LABELS, e.g. Admin) that gives this chat to a person, if it has one.
         Meta doesn't show apps who a chat is assigned to, so the team marks it with a label. Read at most once a
         minute per chat; if Meta can't be asked, the chat counts as unlabelled (the bot keeps working)."""
-        if not self.s.human_labels or not hasattr(self.messenger, "labels_of"):
+        if not self.s.human_labels or not hasattr(self.messenger, "labels_of") or self.bot_owns(psid):
             return None
         now = time.time()
         cached = self._label_cache.get(psid)
@@ -1591,6 +1638,13 @@ class Bot:
                 f"last message {at})")
 
     def within_hours(self, now: float | None = None) -> bool:
+        """Customer-facing: is the team "open"? Always, when hours.always_open (2 Nov 2026)."""
+        if self.biz.always_open:
+            return True
+        return self.in_send_window(now)
+
+    def in_send_window(self, now: float | None = None) -> bool:
+        """When the bot may write unasked (follow-ups, check-ins) and alert the team: start to end, Cairo time."""
         local = datetime.fromtimestamp(now or time.time(), self.tz)
         start = self.biz.hours.get("start", "10:00")
         end = self.biz.hours.get("end", "22:00")
