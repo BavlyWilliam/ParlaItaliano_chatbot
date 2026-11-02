@@ -27,6 +27,12 @@ class ScriptedRouter:
     def seconds_until_available(self):
         return None
 
+    def share_used(self):
+        return 0.0
+
+    def usage(self):
+        return {}
+
 
 def _out(reply: str, **kw) -> str:
     return json.dumps({"reply": reply, "action": "none", "stage": "closing", "product": "a1", **kw},

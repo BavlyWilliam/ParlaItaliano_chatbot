@@ -37,6 +37,8 @@ LEVEL_PAYLOADS = {"LEVEL_DONE": "finished_a1", "LEVEL_STUDYING": "studying_a1", 
                   "LEVEL_A2_DONE": "finished_a2"}
 ICEBREAKER_WINDOW = 180  # seconds: a second suggested question this soon after the card is already answered
 PAYING_STAGES = {"awaiting_payment", "payment_claimed", "paid"}
+PAYING_FRESH_SECONDS = 48 * 3600  # payment details older than this: the customer has to say yes again
+AI_RETRY_SECONDS = (60, 120, 240)  # no model answered: try again after these waits before a person is called
 REASON_PAYLOADS = {
     "REASON_WORK": "work",
     "REASON_STUDY": "study",
@@ -110,6 +112,7 @@ class Bot:
         self._ai_pending: dict[str, int] = {}  # psid -> number of the latest message waiting for an AI reply
         self._ai_seq = 0
         self._tasks: set[asyncio.Task] = set()
+        self._ai_retry: dict[str, tuple[int, float]] = {}  # psid -> (tries so far, when to try again)
         self._late_sorry: set[str] = set()  # chats whose next message starts with an apology for the wait
         self._label_cache: dict[str, tuple[float, str | None]] = {}  # psid -> (read at, a person label or None)
         self.catchup_status: dict = {}      # the last catch-up run, shown on /health and the admin page
@@ -390,7 +393,28 @@ class Bot:
         return bool(conv.get("person_owns") or (conv.get("paused_until") or 0) > now or self.person_wrote(psid))
 
     async def answer_waiting(self, psid: str) -> bool:
-        """After "Bot always": answer the customer's last message if it is still unanswered (within Meta's 24 h)."""
+        """After "Bot always" / "Bot back on": answer the customer's last message if it is still unanswered (within
+        Meta's 24 h). Under the chat's lock: two clicks (2 Nov, 23:19:19 and 23:19:25) gave two answers at once."""
+        async with self._locks.setdefault(psid, asyncio.Lock()):
+            return await self._answer_waiting(psid)
+
+    async def retry_ai(self, now: float | None = None) -> int:
+        """Background job: chats where no model answered get another try once their wait is over."""
+        now = now or time.time()
+        done = 0
+        for psid, (_, due) in list(self._ai_retry.items()):
+            if due > now:
+                continue
+            async with self._locks.setdefault(psid, asyncio.Lock()):
+                conv = self.store.get(psid) or {}
+                if (conv.get("last_bot_at") or 0) > (conv.get("last_customer_at") or 0) or self.person_has(psid, conv):
+                    self._ai_retry.pop(psid, None)  # answered meanwhile, or a person took it
+                    continue
+                await self._ask_brain(psid)
+                done += 1
+        return done
+
+    async def _answer_waiting(self, psid: str) -> bool:
         conv = self.store.get(psid) or {}
         last_c, last_b = conv.get("last_customer_at") or 0, conv.get("last_bot_at") or 0
         history = self.store.history(psid, 4)
@@ -962,6 +986,19 @@ class Bot:
         await self.messenger.typing(psid)
         history = self.store.history(psid, self.s.history_messages)
         decision: Decision = await self.brain.decide(conv, history)
+        if decision.provider == "none":
+            # 2 Nov 2026: Gemini timed out and Groq was at its minute limit; the customer got «ثانية واحدة، حد من
+            # الفريق هيكمل» twice. A model is usually free again within a minute or two: wait and try again.
+            tries = self._ai_retry.get(psid, (0, 0.0))[0]
+            out_for_today = self.brain.router.seconds_until_available() is None  # waiting won't help till midnight
+            if tries < len(AI_RETRY_SECONDS) and not out_for_today:
+                self._ai_retry[psid] = (tries + 1, time.time() + AI_RETRY_SECONDS[tries])
+                self.store.kv_set(key, str(used))  # a call that never happened doesn't count against the chat
+                self.store.event(psid, "ai_retry_scheduled", {"try": tries + 1, "why": decision.note})
+                log.warning("no model answered lead %s; trying again in %ss", hash_id(psid), AI_RETRY_SECONDS[tries])
+                return
+            decision.note = f"no model answered after {tries + 1} tries"
+        self._ai_retry.pop(psid, None)
         self.store.event(psid, "ai_reply", {
             "provider": decision.provider, "action": decision.action, "stage": decision.stage,
             "blocked": decision.blocked, "fixes": decision.fixes,
@@ -1030,8 +1067,11 @@ class Bot:
                 decision.action = "none"
         # 1 Nov 2026: the payment question only after they said yes («عايز أحجز», «معاكم») or named a method.
         safe_key = ""
-        if not latest.get("payment_sent_at") and now_stage not in PAYING_STAGES \
-                and not self._customer_said_yes(history):
+        # 2 Nov 2026: payment details sent 9 days earlier (at the old price) let «أيوه، لسه مهتم» get the InstaPay
+        # number. Only details sent in the last 48 hours mean they're in the middle of paying.
+        paying_now = (time.time() - (latest.get("payment_sent_at") or 0) < PAYING_FRESH_SECONDS
+                      or latest.get("stage") in {"payment_claimed", "paid"})
+        if not paying_now and not self._customer_said_yes(history):
             safe_key = self._safe_question_key(psid, bool(latest.get("samples_sent")))
             if decision.action == "send_payment_steps":
                 self.store.event(psid, "payment_question_held", {"why": "no yes from the customer"})

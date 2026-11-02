@@ -96,7 +96,7 @@ async def _background(bot: Bot, settings: Settings) -> None:
                     log.info("catch-up answered %s chat(s) the bot had missed", answered)
             except Exception:
                 log.exception("background job catch_up failed")
-        for job in (bot.run_followups, bot.check_unanswered, bot.step_in):  # one failing job must not stop the others
+        for job in (bot.retry_ai, bot.run_followups, bot.check_unanswered, bot.step_in):  # one failing job must not stop the others
             try:
                 await job()
             except Exception:
