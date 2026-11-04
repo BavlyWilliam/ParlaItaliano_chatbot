@@ -4,13 +4,14 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-webhook-009688?logo=fastapi&logoColor=white)
 ![Messenger](https://img.shields.io/badge/Meta-Messenger%20Platform-0866FF?logo=messenger&logoColor=white)
 ![Models](https://img.shields.io/badge/AI-Gemini%20%7C%20Groq%20%7C%20Ollama-8E75B2)
-![Tests](https://img.shields.io/badge/tests-211-2ea44f)
+![Tests](https://img.shields.io/badge/tests-331-2ea44f)
 ![Status](https://img.shields.io/badge/status-dry%20run%20until%20approved-orange)
 
-A Facebook Messenger and Instagram sales assistant for **Parla Italiano** and Prof. Marco Ashraf. It builds
-rapport first, learns the buyer's level and goal in two taps, offers Prof. Marco's weekly sessions with the book
-as the tool, sends sample pages, closes with a payment choice, and hands the chat to a person the moment money
-or trust is on the line. A customer who asks the price twice gets it at once.
+A Facebook Messenger and Instagram sales assistant for **Parla Italiano** and Prof. Marco Ashraf. It greets as
+Prof. Marco's personal assistant, learns why the buyer wants Italian, their level and what they need (one tap
+each) before any price, offers the book with its Audio Books and Prof. Marco's sessions, sends a demo (sample pages
+plus an Audio Books track) to anyone who wants to see or hear it first, closes with a payment choice only after a
+yes, and hands the chat to a person the moment money or trust is on the line.
 
 It was built from an audit of the Page's real chats, and retuned on 17 Oct 2026 from a review of all 37 chats of
 11–17 October ([docs/CHAT_REVIEW_2026-10-17.md](docs/CHAT_REVIEW_2026-10-17.md)). The fixes for what went wrong there are in the design:
@@ -43,10 +44,21 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 ## Features
 
 **Selling**
-- Rapport first (since 24 Oct 2026): the opener greets, gives an honest reason, and asks the level in one tap;
-  then the goal in one tap; then the offer, led by Prof. Marco and the weekly sessions, with the book as the
-  tool and the price. A second price question is answered at once. `OPENER_STYLE=price` brings back the
-  17 Oct price card in the first reply.
+- Motive first (since 5 Nov 2026): the opener greets as «المساعد الشخصي لـ Prof. Marco» and asks what makes
+  them want to learn Italian (one tap); then the level; then what they need most (speaking, grammar or both, or
+  the interview date for Concentrix); then the offer with the price. Each step is skipped when they already said
+  it in their own words, and the AI answers what they ask before its one question. The price is never in the
+  bot's first two messages (unless the customer wrote it themselves); the third ask gets every package.
+  `OPENER_STYLE=price` brings back the 17 Oct price card in the first reply.
+- The demo (5 Nov 2026): «ديمو», «سيشن تجريبية», «نموذج صفحة ودقيقة صوت», «أشوف المحاضر» get two pages of the
+  right book and an Audio Books track in Prof. Marco's voice (`sample_pages` and `sample_audio` in
+  `business.yaml`), at any step, then «إيه رأيك في الشرح والنطق؟». Local files are uploaded to Meta once.
+- Flexible Sessions (5 Nov 2026): one a week, morning or evening as the customer asks; Prof. Marco sets the time
+  with each student according to his schedule and theirs. The bot never names a fixed day or hour.
+- Name and WhatsApp number before the transfer (5 Nov 2026): after a yes and a payment method, the bot asks for them
+  first, then sends the amount and the transfer details (`payment.ask_contact_first`).
+- «عايز أكلم بروف ماركو»: the bot takes their WhatsApp number and the time that suits them, tells them Prof. Marco
+  will call, and alerts the team (CALLBACK). The number never leaves the chat.
 - Meta's suggested questions («كم سعر الدورة التدريبية؟», «ما هي الكتب…», «…كل يوم؟») are answered by code with
   no AI call. Two taps in a row get one card; "every day" adds the private-class line.
 - Beginner first: «هبدأ من الصفر» is the first button (8 of the 10 leads who said their level or named a book were beginners).
@@ -133,12 +145,14 @@ questions, and no 13-day gaps after a buyer says "I'll pay".
 
 ```mermaid
 flowchart TD
-    A[Customer writes or taps the ad] --> B[Opener: rapport + honest reason<br/>+ level buttons]
-    B -->|asks the price again| B2[Price at once + the level question again]
-    B -->|taps a level| C[Label + 'what makes you want Italian now?'<br/>+ goal buttons]
-    C -->|taps a goal / types it| D[Summary in their words + offer:<br/>Prof. Marco, sessions, book, price<br/>+ 'would it be a bad idea if I sent two pages?']
-    C -->|not sure of the level| D2[Offer + 'would it be a bad idea<br/>if I sent the free test?']
-    D -->|send pages| E[2 sample pages + payment choice buttons]
+    A[Customer writes or taps the ad] --> B[Opener: Prof. Marco's personal assistant<br/>+ 'what makes you want Italian?' + motive buttons]
+    B -->|asks the price again| B2[Honest reason + the open question;<br/>third ask: every package]
+    B -->|taps a motive / types it| L[Label + level buttons]
+    L -->|taps a level| N[Label + need buttons<br/>speaking / grammar / both]
+    N -->|taps a need| D[Summary in their words + offer:<br/>Audio Books, Prof. Marco, sessions, price<br/>+ 'would it be a bad idea if I sent a demo?']
+    N -->|not sure of the level| D2[Offer + 'would it be a bad idea<br/>if I sent the free test?']
+    B & L & N -.->|asks for a demo| DM[Demo: 2 pages + Audio Books track<br/>+ 'what do you think?'; discovery goes on]
+    D -->|send the demo| E[2 pages + Audio Books track<br/>+ 'what do you think?' + 'I want to book' button]
     D -->|has a question / types freely| AI[AI reply from the playbook]
     AI --> D
     E -->|taps a method| F[Exact amount + that method's details<br/>+ 'send the screenshot here']
@@ -398,7 +412,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 | `META_VERIFY_TOKEN`, `META_APP_SECRET`, `META_APP_ID`, `META_PAGE_ID`, `META_PAGE_ACCESS_TOKEN` | | Meta connection |
 | `HUMAN_PAUSE_HOURS` | `12` | Quiet time after a person replies from the inbox |
 | `FOLLOWUP_1_MINUTES` / `FOLLOWUP_2_MINUTES` | `120` / `1200` | Follow-up timing (sent only inside team hours, 10:00-22:00) |
-| `OPENER_STYLE` | `discovery` | `discovery`: rapport, level, goal, then the offer. `price`: the price card in the first reply |
+| `OPENER_STYLE` | `discovery` | `discovery`: motive, level, need, then the offer (5 Nov 2026). `price`: the price card in the first reply |
 | `UNANSWERED_ALERT_MINUTES` | `15` | Alert when a customer waits this long |
 | `CATCHUP_ENABLED` / `CATCHUP_EVERY_MINUTES` | `true` / `2` | Read the inbox and answer chats whose messages never reached the bot |
 | `PERSON_REPLY_GRACE_MINUTES` | `20` | The bot answers when a person took a chat and left the customer waiting this long (0 = never) |
@@ -413,7 +427,7 @@ All settings are environment variables; `.env.example` lists every one with a co
 ## Tests
 
 ```bash
-python -m pytest -q                      # 237 offline tests
+python -m pytest -q                      # 331 offline tests
 python -m scripts.run_evals --mock       # plumbing check with a scripted customer
 python -m scripts.run_evals              # 17 role-plays with your real model (about 150-400 calls)
 python -m scripts.run_evals --only d2_haggler

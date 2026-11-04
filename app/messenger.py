@@ -82,6 +82,16 @@ def _kind(mime: str) -> str:
     return head if head in {"image", "audio", "video"} else "file"
 
 
+MIME_BY_SUFFIX = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+                  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
+                  ".wav": "audio/wav"}
+
+
+def _mime(path: str) -> str:
+    """The content type Meta's upload needs, from the file's extension."""
+    return MIME_BY_SUFFIX.get(Path(path).suffix.lower(), "application/octet-stream")
+
+
 def verify_signature(app_secret: str, body: bytes, header: str | None) -> bool:
     """Meta signs every webhook POST with HMAC-SHA256 of the raw body, using the app secret."""
     if not app_secret:
@@ -279,19 +289,32 @@ class Messenger(ChannelMixin):
             attachment = {"type": "image", "payload": {"attachment_id": await self._upload(source)}}
         await self._send(psid, {"attachment": attachment, "metadata": BOT_TAG})
 
-    async def _upload(self, path: str) -> str:
+    async def send_audio(self, psid: str, source: str) -> None:
+        """A voice/audio file (the demo track from the Audio Books, 5 Nov 2026). Messenger plays it in the chat.
+        Local files are uploaded once and reused; Instagram needs a public https URL."""
+        if self.is_ig(psid):
+            if not source.startswith("http"):
+                raise GraphError("Instagram needs a public https audio URL for the demo")
+            attachment = {"type": "audio", "payload": {"url": source}}
+        elif source.startswith("http"):
+            attachment = {"type": "audio", "payload": {"url": source, "is_reusable": True}}
+        else:
+            attachment = {"type": "audio", "payload": {"attachment_id": await self._upload(source, "audio")}}
+        await self._send(psid, {"attachment": attachment, "metadata": BOT_TAG})
+
+    async def _upload(self, path: str, kind: str = "image") -> str:
         if path in self._attachment_ids:
             return self._attachment_ids[path]
         data = Path(path).read_bytes()
         r = await self.client.post(
             f"{self.base}/me/message_attachments",
             params={"access_token": self.token},
-            data={"message": '{"attachment":{"type":"image","payload":{"is_reusable":true}}}'},
-            files={"filedata": (Path(path).name, data, "image/png" if path.endswith(".png") else "image/jpeg")},
-            timeout=60,
+            data={"message": '{"attachment":{"type":"%s","payload":{"is_reusable":true}}}' % kind},
+            files={"filedata": (Path(path).name, data, _mime(path))},
+            timeout=120,
         )
         if r.status_code >= 400:
-            raise GraphError.from_response("image upload", r)
+            raise GraphError.from_response(f"{kind} upload", r)
         attachment_id = r.json()["attachment_id"]
         self._attachment_ids[path] = attachment_id
         return attachment_id
@@ -381,6 +404,8 @@ class DryRunMessenger(ChannelMixin):
         if self.echo:
             if item.kind == "image":
                 print(f"  [صورة: {item.text}]")
+            elif item.kind == "audio":
+                print(f"  [صوت: {item.text}]")
             elif item.kind == "link":
                 print(f"\nBOT: {item.text}\n     [زرار: {item.title}] -> {item.url}")
             else:
@@ -403,6 +428,11 @@ class DryRunMessenger(ChannelMixin):
         if self.is_ig(psid) and not source.startswith("http"):
             raise GraphError("Instagram needs a public https image URL for sample pages")
         self._show(Sent(psid, "image", source))
+
+    async def send_audio(self, psid: str, source: str) -> None:
+        if self.is_ig(psid) and not source.startswith("http"):
+            raise GraphError("Instagram needs a public https audio URL for the demo")
+        self._show(Sent(psid, "audio", source))
 
     @property
     def last_mid(self) -> str:

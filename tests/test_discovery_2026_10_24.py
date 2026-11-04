@@ -6,6 +6,9 @@ before a question, labels, a summary they'd answer «بالظبط» to, "what" q
 Guard rail from the 11-17 Oct chats: the price is never held back twice.
 1 Nov 2026: a need question between the goal and the offer, and no price in the bot's first two messages
 (see tests/test_sales_style_2026_11_01.py).
+5 Nov 2026: the opener greets as Prof. Marco's personal assistant and asks the motive first; the code then asks
+whatever is still missing (level, need), so the older tests that tap the level first still describe a valid order
+(see tests/test_motive_first_and_demo_2026_11_05.py).
 """
 import json
 import time
@@ -17,6 +20,8 @@ from tests.conftest import TEST_PRICE, make_bot, run, texts
 A1_PRICE = "111"  # conftest's test price for A1
 PRICES = (str(TEST_PRICE), A1_PRICE, "500", "100", "150", "250")
 LEVELS = ["LEVEL_BEGINNER", "LEVEL_UNSURE", "LEVEL_DONE", "LEVEL_A2_DONE", "OFFLINE"]
+REASONS = ["REASON_WORK", "REASON_CONCENTRIX", "REASON_ITALY", "REASON_TRAVEL", "REASON_STUDY", "REASON_SCHOOL",
+           "REASON_OTHER"]
 
 
 def _bot(settings, script=None):
@@ -39,16 +44,17 @@ def test_discovery_is_the_default():
     assert Settings().opener_style == "discovery"
 
 
-def test_price_question_gets_rapport_and_the_level_question_not_the_price(knowledge_dir, settings):
+def test_price_question_gets_rapport_and_the_motive_question_not_the_price(knowledge_dir, settings):
     bot, client = _bot(settings)
 
     async def scenario():
         await bot.on_customer_message("d1", "ما هي تكلفة الدورة الكاملة؟", None, [])
         first = bot.messenger.sent[-1]
         assert not any(p in first.text for p in PRICES)
-        assert "أكيد هقولك التكلفة" in first.text and first.text.rstrip().endswith("؟")
-        assert _payloads(first) == LEVELS
-        assert bot.store.get("d1")["stage"] == "qualifying_level"
+        assert "المساعد الشخصي لـ Prof. Marco" in first.text
+        assert "أكيد هقولك التكلفة" in first.text and first.text.rstrip().endswith("إيه اللي مخليك حابب تتعلم إيطالي؟")
+        assert _payloads(first) == REASONS
+        assert bot.store.get("d1")["stage"] == "qualifying_reason"
         assert bot.store.events_of("opener")[-1]["asked_price"] is True
         await client.aclose()
 
@@ -61,7 +67,8 @@ def test_any_opener_starts_with_rapport(knowledge_dir, settings):
     async def scenario():
         await bot.on_customer_message("d2", "A2", None, [])
         first = bot.messenger.sent[-1]
-        assert "عايز أفهم حضرتك الأول" in first.text and not any(p in first.text for p in PRICES)
+        assert first.text.startswith("أهلاً بحضرتك، أنا المساعد الشخصي لـ Prof. Marco Ashraf")
+        assert "إيه اللي مخليك حابب تتعلم إيطالي؟" in first.text and not any(p in first.text for p in PRICES)
         await client.aclose()
 
     run(scenario())
@@ -154,12 +161,12 @@ def test_a_second_price_question_gets_the_reason_and_a_third_gets_every_package(
         await bot.on_customer_message("d6", "قولي السعر بس", None, [])
         hold = bot.messenger.sent[-1]  # the bot's second message: never the price (1 Nov 2026)
         assert not any(p in hold.text for p in PRICES) and "حاضر يا فندم" in hold.text
-        assert hold.text.rstrip().endswith("هتبدأ من الصفر، ولا درست قبل كده؟")
-        assert _payloads(hold)[0] == "LEVEL_BEGINNER"
+        assert hold.text.rstrip().endswith("إيه الهدف من تعلم الإيطالي بالنسبة لحضرتك؟")  # 5 Nov: the motive
+        assert _payloads(hold)[0] == "REASON_WORK"
         await bot.on_customer_message("d6", "بكام برضه؟", None, [])
         card = bot.messenger.sent[-1]
         assert str(TEST_PRICE) in card.text and "100" in card.text and "150" in card.text and "Prof. Marco" in card.text
-        assert bot.store.get("d6")["stage"] == "qualifying_level"
+        assert bot.store.get("d6")["stage"] == "qualifying_reason"
         assert bot.store.events_of("price_on_request")
         await client.aclose()
 
@@ -293,14 +300,15 @@ def test_follow_up_asks_the_open_question_again(knowledge_dir, settings):
     async def scenario():
         await bot.on_customer_message("d12", "مهتم", None, [])
         await bot.on_customer_message("d13", "مهتم", None, [])
-        await bot.on_customer_message("d13", "خلصت A1", "LEVEL_DONE", [])
+        await bot.on_customer_message("d13", "شغل", "REASON_WORK", [])
         past = time.time() - 3 * 3600
         for psid in ("d12", "d13"):
             bot.store.update(psid, last_customer_at=past - 60, last_bot_at=past)
         assert await bot.run_followups() == 2
         by_psid = {m.psid: m for m in bot.messenger.sent[-2:]}
-        assert "هتبدأ إيطالي من الصفر" in by_psid["d12"].text and _payloads(by_psid["d12"])[0] == "LEVEL_BEGINNER"
-        assert "إيه الهدف من تعلم الإيطالي" in by_psid["d13"].text and _payloads(by_psid["d13"])[0] == "REASON_WORK"
+        # 5 Nov 2026: the motive, worded unlike the opener's question; then the level
+        assert "الإيطالي هيفرق معاك في إيه" in by_psid["d12"].text and _payloads(by_psid["d12"])[0] == "REASON_WORK"
+        assert "هتبدأ إيطالي من الصفر" in by_psid["d13"].text and _payloads(by_psid["d13"])[0] == "LEVEL_BEGINNER"
         assert not any(p in m.text for m in by_psid.values() for p in PRICES)
         await client.aclose()
 
@@ -347,7 +355,7 @@ def test_instagram_gets_the_same_rapport_opener(knowledge_dir, settings):
              "message": {"mid": "igd-m1", "text": "بكام الكورس؟"}}]}]})
         first = bot.messenger.sent[-1]
         assert first.channel == "ig" and "أكيد هقولك التكلفة" in first.text
-        assert not any(p in first.text for p in PRICES) and _payloads(first)[0] == "LEVEL_BEGINNER"
+        assert not any(p in first.text for p in PRICES) and _payloads(first)[0] == "REASON_WORK"
         await client.aclose()
 
     run(scenario())

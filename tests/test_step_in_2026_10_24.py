@@ -71,8 +71,10 @@ def test_a_chat_the_bot_handed_over_waits_for_a_person(settings):
 
     async def scenario():
         await bot.handle_messaging({"sender": {"id": "h1"}, "message": {"mid": "h1a", "text": "عايز أكلم حد من الفريق"}})
-        assert bot.store.get("h1")["person_owns"] == 1  # the bot handed over and promised a person
+        assert bot.store.get("h1")["stage"] == "callback"  # 5 Nov 2026: their number and a time first
         await bot.handle_messaging({"sender": {"id": "h1"}, "message": {"mid": "h1b", "text": "فين حد يرد؟"}})
+        assert bot.store.get("h1")["person_owns"] == 1  # no number: the bot handed over and promised a person
+        await bot.handle_messaging({"sender": {"id": "h1"}, "message": {"mid": "h1c", "text": "ألو؟"}})
         n = len(bot.messenger.sent)
         assert await bot.step_in(time.time() + 40 * 60) == 0
         assert len(bot.messenger.sent) == n

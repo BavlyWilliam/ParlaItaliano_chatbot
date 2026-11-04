@@ -31,7 +31,8 @@ def test_meta_suggested_question_gets_the_price_card_at_once(bot):
         await bot.on_customer_message("i1", PRICE_Q, None, [])
         card = bot.messenger.sent[-1]
         assert str(TEST_PRICE) in card.text and "500" in card.text  # one book and both books (1 Nov: 500)
-        assert "ساعة ونص" not in card.text and "سبت" in card.text   # group sessions: Saturday, 1 hour
+        # group sessions: 1 hour, morning or evening (no fixed Saturday slot since 5 Nov 2026)
+        assert "ساعة ونص" not in card.text and "الصبح أو بالليل" in card.text and "سبت" not in card.text
         assert [p for _, p in card.quick_replies][0] == "LEVEL_BEGINNER"  # 8 of 10 were beginners
         assert "بخصوص" not in card.text
         assert ai_calls(bot) == 0
@@ -308,7 +309,9 @@ def test_there_are_no_printed_copies_any_more(bot):
 def test_the_card_and_the_facts_agree_on_the_sessions(bot):
     facts = bot.biz.facts_block()
     assert "ساعة ونص" not in bot.biz.text("first_reply")
-    assert "كل سبت" in facts and "8 بحد أقصى" in facts
+    # 5 Nov 2026: no fixed Saturday slot; morning or evening, set by Prof. Marco with the student
+    assert "كل سبت" not in facts and "الصبح أو بالليل" in facts and "8 بحد أقصى" in facts
+    assert "Prof. Marco بيحدد الميعاد" in facts
     assert "20 دقيقة" in facts and "30 دقيقة، بيقولك" not in facts
 
 

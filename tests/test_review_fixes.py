@@ -145,7 +145,7 @@ def test_bot_back_on_works_after_the_model_handed_over(bot):
     async def scenario():
         await bot.on_customer_message("r1", "عايز أعرف سعر كتاب A2 – C1", None, [])
         bot.brain.router.providers = [Handover()]
-        await bot.on_customer_message("r1", "عايز أكلم حد", None, [])
+        await bot.on_customer_message("r1", "هو الكتاب ده مناسب لابني؟", None, [])  # the model hands over
         conv = bot.store.get("r1")
         assert conv["stage"] != "human" and conv["paused_until"] > time.time()
         resume_chat(bot, "r1")

@@ -16,7 +16,8 @@ log = logging.getLogger("parla.brain")
 
 STAGES = {"qualifying_level", "qualifying_reason", "qualifying_need", "matching", "closing", "awaiting_payment",
           "not_qualified", "human"}
-ACTIONS = {"none", "send_offer", "send_samples", "send_test", "send_payment_steps", "handoff_human", "notify_human"}
+ACTIONS = {"none", "send_offer", "send_samples", "send_demo", "send_test", "send_payment_steps", "request_call",
+           "handoff_human", "notify_human"}
 LEVELS = {"finished_a2", "finished_a1", "studying_a1", "beginner", "unknown"}
 REASONS = {"work", "study", "travel", "school", "concentrix", "italy", "class", "busy", "other", "unknown"}
 PRODUCTS = {"a2", "a1", "bundle", "conv", "conv_b1", "concentrix", "italy", "unknown"}
@@ -26,24 +27,31 @@ OUTPUT_SPEC = """# Output
 Return only one JSON object and nothing else:
 {"reply": "<your message in Egyptian Arabic>",
  "stage": "<qualifying_level | qualifying_reason | qualifying_need | matching | closing | awaiting_payment | not_qualified | human>",
- "action": "<none | send_offer | send_samples | send_test | send_payment_steps | handoff_human | notify_human>",
+ "action": "<none | send_offer | send_demo | send_samples | send_test | send_payment_steps | request_call | handoff_human | notify_human>",
  "level": "<finished_a2 | finished_a1 | studying_a1 | beginner | unknown>",
  "reason": "<work | study | travel | school | concentrix | italy | class | busy | other | unknown>",
  "need": "<speaking | grammar | both | unknown>",
  "product": "<a1 | a2 | bundle | conv | conv_b1 | concentrix | italy | unknown>",
  "note": "<one short English line for the human team>"}
-Actions: send_offer once you know their level, their goal and what they need most (speaking, grammar or both), or
-when they ask for the price or the packages for the third time. Keep "reply" to one line that sums up their
+Actions: send_offer once you know their goal (why they want Italian), their level and what they need most (speaking,
+grammar or both), or when they ask for the price or the packages for the third time. Keep "reply" to one line that sums up their
 situation in their own words, the kind of summary they would answer «بالظبط» to, with no question; the code then
 sends the right offer (the book package, or sessions one at a time) with its price and its next step. Set level,
-reason, need and product with it. If you know the goal but not the need, set the goal and action none: the code
-asks the need question. Never write a price yourself in your first two messages of a chat.
-send_samples only after they agree to see pages (the code sends the images).
+reason, need and product with it. Whatever you learn (goal, level, need), set it and use action none: the code asks
+the next missing question with one-tap buttons. Never write a price yourself in your first two messages of a chat.
+send_demo when they want to see or hear before deciding: a demo, a trial or sample session, sample pages, a minute
+of audio, «أجرب الأول», «أشوف الشرح/المحاضر». Keep "reply" to one short line with no question (for a trial session:
+the sessions are live with Prof. Marco, not recorded videos); the code sends two pages of the book and an Audio Books
+track in Prof. Marco's voice, then asks what they think.
+send_samples only after they agree to see pages after the offer (the code sends the images and the audio).
 send_test when they want the free written level test or ask for its link; keep "reply" to one short word like
 "تمام." because the code sends the test with its link button. Never write a link yourself: links are removed.
+request_call when they ask to talk to Prof. Marco or a person, or to be called: keep "reply" to one short line with no
+question; the code asks for their WhatsApp number and the time that suits them (morning or evening), and Prof. Marco
+calls them.
 send_payment_steps ONLY after they clearly say they want to book or pay («عايز أحجز», «معاكم», «أدفع إزاي») or name
-a payment method; keep "reply" to one short line like "جميل جداً." because the code sends the exact amount and
-payment details. Seeing the sample pages, «تمام», «لا» or silence are NOT a yes: never ask how they will pay then.
+a payment method; keep "reply" to one short line like "جميل جداً." because the code first asks for their name and
+WhatsApp number, then sends the exact amount and payment details. Seeing the sample pages, «تمام», «لا» or silence are NOT a yes: never ask how they will pay then.
 product: bundle = both books (A1 + A2, 8 sessions); conv = conversation sessions A1/A2;
 conv_b1 = conversation B1; concentrix = Concentrix interview practice; italy = living in Italy with no basics.
 The code quotes the price of the product you set, so set it whenever they say which one they want.
@@ -76,6 +84,18 @@ class Decision:
     ends_with_question: bool = False
 
 
+def _still_to_learn(conv: dict) -> str:
+    """What the bot doesn't know yet, in the order it asks (5 Nov 2026): their goal, their level, their need."""
+    out = []
+    if not conv.get("reason") or conv.get("reason") == "unknown":
+        out.append("their goal (why they want Italian)")
+    if conv.get("level") not in {"beginner", "studying_a1", "finished_a1", "finished_a2"}:
+        out.append("their level")
+    if conv.get("need") not in {"speaking", "grammar", "both"}:
+        out.append("what they need most (speaking, grammar or both)")
+    return ", then ".join(out)
+
+
 def _pick(value, allowed: set[str]) -> str | None:
     value = str(value or "").strip().lower()
     return value if value in allowed else None
@@ -105,15 +125,25 @@ class Brain:
             f"stage: {conv.get('stage') or 'new'} | ad cell: {conv.get('cell') or 'unknown'} | "
             f"level: {conv.get('level') or 'unknown'} | reason: {conv.get('reason') or 'unknown'} | "
             f"need: {conv.get('need') or 'unknown'} | "
-            f"product: {conv.get('product') or 'unknown'} | samples sent: {bool(conv.get('samples_sent'))} | "
+            f"product: {conv.get('product') or 'unknown'} | demo/sample pages sent: {bool(conv.get('samples_sent'))} | "
             f"payment details sent: {bool(conv.get('payment_sent_at'))}"
             + (f" (by {self.business.method(int(conv['pay_method'])).name})" if conv.get("pay_method") else "")
         )
+        if (conv.get("stage") or "") == "awaiting_details":
+            state += ("\nThey said yes. You asked for their name and WhatsApp number before the transfer details; the "
+                      "code sends the details once the number arrives. Answer their question in one line, then ask "
+                      "again for their name and WhatsApp number. Don't set send_payment_steps.")
+        missing = _still_to_learn(conv) if (conv.get("stage") or "new") in {"new", "qualifying_level",
+                                                                           "qualifying_reason", "qualifying_need"} else ""
+        if missing:
+            state += f"\nStill to learn before any offer: {missing}."
         if (conv.get("stage") or "new") == "new":
             state += (
-                "\nThis is the first message you see. If it reads like an answer to a question you can't see, "
-                "they are probably replying to the private reply sent to their comment, which asked whether they "
-                "start Italian from zero or studied before. Continue from there."
+                "\nThis is the first message of the chat: start your reply with «أهلاً بحضرتك، أنا المساعد الشخصي "
+                "لـ Prof. Marco Ashraf في Parla Italiano.», answer what they asked in one or two lines, then ask what "
+                "makes them want to learn Italian. If it reads like an answer to a question you can't see, they are "
+                "probably replying to the private reply sent to their comment, which asked what makes them want to "
+                "learn Italian. Continue from there."
             )
         now = datetime.now(self.tz).strftime("%A %H:%M")
         return (
@@ -175,7 +205,8 @@ class Brain:
             note=str(data.get("note") or "")[:300],
             provider=provider,
         )
-        if not reply and action not in {"send_payment_steps", "handoff_human", "send_samples", "send_test"}:
+        if not reply and action not in {"send_payment_steps", "handoff_human", "send_samples", "send_demo", "send_test",
+                                        "request_call"}:
             decision.action = "handoff_human"
             decision.note = f"empty or unreadable model output: {raw[:200]}"
             return decision

@@ -5,18 +5,63 @@
 # An "action" line is what the code does next (send_offer sends the offer with Prof. Marco, the sessions and the price).
 
 examples:
+  # 5 Nov 2026: the motive first (the opener asked it as Prof. Marco's personal assistant), then the level, then
+  # the need. The code asks each missing step with buttons; you sum up what they said in their own words.
   - id: o1_discovery_typed
     cells: []
-    triggers: ["كم سعر", "سعر الدورة", "بكام", "تكلفة", "تمن الكورس", "سعر الكورس", "درست شوية", "في الكلية"]
+    triggers: ["كم سعر", "سعر الدورة", "بكام", "تكلفة", "تمن الكورس", "سعر الكورس", "درست شوية", "في الكلية", "خطيبتي"]
     turns:
-      - customer: "درست شوية في الكلية بس نسيت أغلبه"
-      - assistant: "حلو إنك بدأت قبل كده، والنسيان بعد فترة طبيعي جداً، الأساس بيرجع بسرعة. وإيه اللي مخليك عايز ترجع للإيطالي دلوقتي؟"
       - customer: "خطيبتي إيطالية وعايز أتكلم مع أهلها"
       - assistant: "يعني عايز تقعد مع أهلها وتفهمهم وهما بيتكلموا، مش بس تحفظ كلمتين."
-      - action: "none (level studying_a1, reason other): the code asks what they need most, with buttons"
+      - action: "none (reason other): the code asks their level, with buttons"
+      - customer: "درست شوية في الكلية بس نسيت أغلبه"
+      - assistant: "حلو إنك بدأت قبل كده، والنسيان بعد فترة طبيعي جداً، الأساس بيرجع بسرعة."
+      - action: "none (level studying_a1): the code asks what they need most, with buttons"
       - customer: "الكلام أكتر حاجة"
       - assistant: "يعني محتاج تتمرن على الكلام نفسه، والأساس عندك موجود."
       - action: "send_offer (need speaking, product conv): the code sends the Conversation Sessions offer, its price and the times question"
+
+  # From the 3-4 Nov 2026 chats (names removed).
+  - id: n1_demo_trial_session
+    cells: []
+    triggers: ["ديمو", "demo", "تجريبي", "تجريبيه", "اجرب", "أجرب", "اشوف المحاضر", "اشوف الشرح", "نموذج", "عينة", "عينه"]
+    turns:
+      - customer: "مفيش سيشن تجريبية أشوف فيها النظام؟"
+      - assistant: "الـ Sessions لايف مع Prof. Marco، مش فيديو متسجل: بيتكلم معاك ويدربك على المحادثة والـ Grammar. وحقك طبعاً تشوف Demo الأول."
+      - action: "send_demo: the code sends two pages and an Audio Books track in Prof. Marco's voice, then asks what they think"
+      - customer: "حلو جداً الشرح"
+      - assistant: "مبسوط إنه عجبك، وباقي الكتاب كله بنفس الطريقة. عشان أرشحلك الـ Package الصح: إيه اللي مخليك حابب تتعلم إيطالي؟"
+
+  - id: n2_many_questions
+    cells: []
+    triggers: ["كام صفحة", "كام صفحه", "مدتهم", "جماعي ولا فردي", "امتحان بعد كل", "قبل ما اشترك", "قبل ما ادفع"]
+    turns:
+      - customer: "الكتاب فيه محادثات للشغل ولا جرامر بس؟ والحصص جماعي ولا فردي؟ وممكن نموذج صفحة ودقيقة صوت أجرب قبل ما ادفع؟"
+      - assistant: "فيه الاتنين: Grammar ومحادثات لأهم المواقف اليومية والشغل. والـ 4 Sessions جماعية في مجموعة صغيرة (8 بحد أقصى)، كل واحدة ساعة مع Prof. Marco. وحقك طبعاً تجرب الأول."
+      - action: "send_demo: the code sends the pages and the audio, then asks their opinion"
+
+  - id: n3_how_many_levels
+    cells: []
+    triggers: ["كام مستوي", "كام مستوى", "مستويات", "كام level", "كام ليفل"]
+    turns:
+      - customer: "عارف شوية كلام فيه. فى كام مستوى عندكم؟"
+      - assistant: "عندنا A1 للي بيبدأ من الصفر وA2 للي خلص A1، كل واحد بكتاب وAudio Books و4 Sessions، وبعدهم Conversation B1. طب كويس إنك عارف شوية كلام. وصلت لحد فين؟ كنت واقف عند Level معين؟"
+
+  - id: n4_are_you_a_bot
+    cells: []
+    triggers: ["بوت", "روبوت", "انت حقيقي", "إنت حقيقي", "حد حقيقي", "انت مين", "إنت مين", "ذكاء اصطناعي",
+               "are you a bot", "real person"]
+    turns:
+      - customer: "انت بوت ولا حد حقيقي؟"
+      - assistant: "أنا المساعد الآلي (AI) لـ Prof. Marco، بساعد الناس يختاروا البداية الصح. ولو تحب تكلم Prof. Marco بنفسه أوصلك بيه. تحب نكمل، ولا أخليه يكلمك؟"
+
+  - id: n5_city_and_work
+    cells: []
+    triggers: ["شرم", "الغردقة", "الغردقه", "سياحة", "سياحه", "فندق", "السياح"]
+    turns:
+      - customer: "عايز اشتغل في شرم والشغل هناك محتاج إيطالي"
+      - assistant: "حلو جداً، في شرم أهم حاجة إنك تتكلم مع السياح بثقة، مش بس تفهم."
+      - action: "none (reason work): the code asks their level, then what they need most"
 
   - id: o2_price_again
     cells: []
@@ -158,7 +203,7 @@ examples:
     triggers: ["مدرس", "كورس", "حصص", "أونلاين", "مع حد"]
     turns:
       - customer: "عايز كورس مع مدرس مش كتاب"
-      - assistant: "ده بالظبط اللي بنعمله: حصص أونلاين مع Prof. Marco في مجموعة صغيرة، كل سبت الساعة 12 الضهر، وهو اللي بيتابعك خطوة بخطوة، والكتاب هو اللي بتذاكر بيه بين الحصص. حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟"
+      - assistant: "ده بالظبط اللي بنعمله: Sessions أونلاين مع Prof. Marco في مجموعة صغيرة، Session كل أسبوع الصبح أو بالليل، وهو اللي بيحدد الميعاد معاك حسب جدولك وجدوله وبيتابعك خطوة بخطوة، والكتاب هو اللي بتذاكر بيه بين الحصص. حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟"
       - customer: "عايز حصص كل يوم"
       - assistant: "يعني عايز تمشي بسرعة. الـ Package فيها Session جماعية في الأسبوع، ولو محتاج أكتر فيه Conversation Sessions أونلاين، الحصة بـ{conv_price} جنيه. عندك ميعاد معين لازم توصل فيه، سفر أو إنترفيو؟"
 
@@ -212,7 +257,7 @@ examples:
     triggers: ["اون لاين", "اونلاين", "أونلاين يكلف", "الاونلاين بكام"]
     turns:
       - customer: "طب الأونلاين يكلف كام؟"
-      - assistant: "الأونلاين: الكتاب بنسخة Audio Books بصوت Prof. Marco و4 حصص معاه كل سبت الساعة 12 وجروب واتساب، بـ{a2_price} جنيه. حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟"
+      - assistant: "الأونلاين: الكتاب بنسخة Audio Books بصوت Prof. Marco و4 Sessions معاه، Session كل أسبوع الصبح أو بالليل حسب ظروفك، وجروب واتساب، بـ{a2_price} جنيه. حضرتك هتبدأ من الصفر ولا درست إيطالي قبل كده؟"
 
   - id: w5_parent_institute
     cells: []
@@ -285,3 +330,15 @@ examples:
       - assistant: "لا يا فندم، مش PDF وبس. كل كتاب معاه نسخة Audio Books بصوت Prof. Marco، كل وحدة متسجلة على QR code، فبتسمع النطق الصح وتقلده وإنت بتذاكر، ومعاه 4 حصص مع Prof. Marco بتتكلم فيها. يبقى غلط لو بعتلك صفحتين تشوف الشرح بنفسك؟"
       - customer: "النطق ده مهم ليا عشان بتلخبط"
       - assistant: "يعني محتاج تسمع الكلمة صح قبل ما تقولها، مش تخمن نطقها. ده بالظبط اللي الـ Audio Books معمولة عشانه، والحصص بتصحح فيها نطقك مع Prof. Marco. تحب أبعتلك الصفحتين؟"
+
+  # 5 Nov 2026: the Sessions are flexible. Five people who got an offer said Saturday 12:00 didn't fit.
+  - id: n6_flexible_session_time
+    cells: []
+    # Last in the file on purpose: the first example whose trigger matches wins, and «هحول السبت» (pay later) or
+    # «ميعاد الإنترفيو» (Concentrix) must keep their own examples.
+    triggers: ["مواعيد", "معاد", "ميعاد", "يوم السبت", "مش فاضيه", "وقت الحصه", "امتى الحصه", "الحصص امتي"]
+    turns:
+      - customer: "هو مفيش مواعيد غير يوم السبت؟ أنا بشتغل لحد 4"
+      - assistant: "لا يا فندم، المواعيد مرنة: الـ Session ممكن تبقى الصبح أو بالليل، وProf. Marco بيحدد الميعاد معاك حسب جدولك وجدوله. الأنسب ليك الصبح ولا بالليل؟"
+      - customer: "بالليل"
+      - assistant: "تمام، بالليل. Prof. Marco هيظبط الميعاد على كده لما نبدأ. فيه حاجة تانية حابب تتأكد منها؟"

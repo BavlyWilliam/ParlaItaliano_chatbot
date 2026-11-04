@@ -83,14 +83,19 @@ def test_tamam_after_a_question_still_goes_to_the_ai(bot):
     run(scenario())
 
 
-def test_asking_for_marco_hands_over_without_ai(bot):
+def test_asking_for_marco_takes_a_number_and_a_time_without_ai(bot):
+    # 5 Nov 2026 (Bavly): «عايز أكلم بروف ماركو» leaves a WhatsApp number and a time; then Prof. Marco calls.
     async def scenario():
         await bot.on_customer_message("q5", PRICE_Q, None, [])
         before = ai_calls(bot)
         await bot.on_customer_message("q5", "tb ana 3ayz aklm Prof Marco", None, [])
         assert ai_calls(bot) == before
-        assert bot.store.get("q5")["person_owns"] == 1
-        assert any("talk to a person" in a for a in bot.notifier.sent)
+        assert "رقم الواتساب" in bot.messenger.sent[-1].text and bot.store.get("q5")["stage"] == "callback"
+        await bot.on_customer_message("q5", "01012345678", None, [])
+        await bot.on_customer_message("q5", "بالليل", "SLOT_EVENING", [])
+        assert "هيكلمك بالليل" in bot.messenger.sent[-1].text
+        assert bot.store.get("q5")["person_owns"] == 1 and ai_calls(bot) == before
+        assert any("CALLBACK" in a for a in bot.notifier.sent)
 
     run(scenario())
 

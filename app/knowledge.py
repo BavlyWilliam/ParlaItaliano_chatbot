@@ -131,6 +131,11 @@ class Business:
         return out[:2]
 
     @property
+    def ask_contact_first(self) -> bool:
+        """5 Nov 2026: the name and WhatsApp number before the transfer details (payment.ask_contact_first)."""
+        return bool((self.raw.get("payment") or {}).get("ask_contact_first", True))
+
+    @property
     def method_1(self) -> str:
         methods = self.methods
         return methods[0].name if methods else PLACEHOLDER["method_1"]
@@ -267,6 +272,10 @@ class Business:
     def sample_pages(self, product: str) -> list[str]:
         return [str(p) for p in (self.raw.get("sample_pages", {}).get(product, []) or []) if p]
 
+    def sample_audio(self, product: str) -> list[str]:
+        """The demo track(s) from the Audio Books for a1 or a2 (5 Nov 2026), sent after the sample pages."""
+        return [str(p) for p in ((self.raw.get("sample_audio") or {}).get(product, []) or []) if p]
+
     # ---- prompt pieces -----------------------------------------------
     def playbook_text(self) -> str:
         return fill(self.playbook, self.values())
@@ -364,6 +373,11 @@ class Business:
             for page in self.sample_pages(product):
                 if not page.startswith("http") and not Path(page).exists():
                     out.append(f"sample page not found: {page} (check the exact file name)")
+            if not self.sample_audio(product):
+                out.append(f"sample_audio.{product} is empty: the {product.upper()} demo goes out without the audio")
+            for track in self.sample_audio(product):
+                if not track.startswith("http") and not Path(track).exists():
+                    out.append(f"sample audio not found: {track} (check the exact file name)")
         return out
 
 

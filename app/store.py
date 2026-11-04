@@ -24,6 +24,8 @@ STAGES = (
     "matching",
     "scheduling",        # a per-session offer: waiting for the time that suits them, then a person confirms
     "closing",
+    "awaiting_details",  # 5 Nov 2026: said yes and picked a method; their name and WhatsApp come before the transfer
+    "callback",          # 5 Nov 2026: asked to talk to Prof. Marco; waiting for their WhatsApp number and best time
     "awaiting_payment",
     "payment_claimed",
     "paid",
@@ -60,6 +62,9 @@ CONV_COLUMNS = {
     "remind_note": "TEXT",               # what to remind about: test | payment | general
     "checkin": "TEXT",                   # their answer to «لسه مهتم؟»: yes | later | no
     "lost_reason": "TEXT",               # why they said no: price | time | other_course | no_need | their words
+    "contact_at": "REAL",                # 5 Nov 2026: when they sent their name and WhatsApp number (the number
+                                         # stays in their message text only)
+    "time_pref": "TEXT",                 # 5 Nov 2026: the Session or call time that suits them: الصبح | بالليل | أي وقت
     "note": "TEXT",
     "created_at": "REAL",
     "updated_at": "REAL",
@@ -254,7 +259,7 @@ class Store:
         keep = [
             "source", "cell", "stage", "level", "reason", "product", "qualified", "samples_sent",
             "payment_sent_at", "pay_method", "screenshot_at", "paid_at", "followups_sent", "promise_at",
-            "checkin", "lost_reason",
+            "checkin", "lost_reason", "contact_at", "time_pref",
             "created_at", "updated_at",
         ]
         with self._lock:

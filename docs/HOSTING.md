@@ -130,7 +130,7 @@ more than 20% of the memory. Check with `free -m` after a day. Keep the daily ba
    cd ~/parla-sales-bot && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    ```
 6. **Copy what git leaves out.** `.gitignore` keeps `.env`, the database, `business.yaml`, `examples.yaml`,
-   `playbook.md` and the sample pages out of GitHub. Stop the bot on your PC first, then from PowerShell in the
+   `playbook.md`, the sample pages and the demo audio (`knowledge/Audio Sample/`) out of GitHub. Stop the bot on your PC first, then from PowerShell in the
    bot folder:
    ```powershell
    scp -i C:\path\to\key.key .env ubuntu@<public IP>:~/parla-sales-bot/

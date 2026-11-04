@@ -27,7 +27,8 @@ def test_full_sale_with_buttons(bot):
         await bot.on_customer_message(psid, "ابعت الصفحات", "SAMPLES_A2", [])
         conv = bot.store.get(psid)
         assert conv["stage"] == "closing" and conv["samples_sent"] == 1
-        assert [m.kind for m in bot.messenger.sent[-4:]] == ["text", "image", "image", "text"]
+        # 5 Nov 2026: the pages come with an Audio Books track (the demo)
+        assert [m.kind for m in bot.messenger.sent[-5:]] == ["text", "image", "image", "audio", "text"]
         # 1 Nov 2026: after the pages, their opinion; the payment question waits for a yes
         assert [p for _, p in bot.messenger.sent[-1].quick_replies] == ["BOOK_NOW", "QUESTION"]
         assert "تدفع" not in bot.messenger.sent[-1].text
@@ -78,9 +79,12 @@ def test_typed_text_only_matches_the_buttons_just_shown(bot):
     async def scenario():
         await bot.on_customer_message("p4", "بكام", None, [])
         await bot.on_customer_message("p4", "هبدأ من الصفر", None, [])  # offered A1, with "ابعت صفحات A1"
-        await bot.on_customer_message("p4", "ابعت الصفحات", None, [])  # not the A2 button: goes to the model
+        # Not the A2 button. Since 5 Nov 2026 a typed demo request gets the demo of the book they were offered (A1).
+        await bot.on_customer_message("p4", "ابعت الصفحات", None, [])
         conv = bot.store.get("p4")
-        assert conv["product"] == "a1" and not conv["samples_sent"]
+        assert conv["product"] == "a1" and conv["samples_sent"]
+        media = [m.text for m in bot.messenger.sent if m.kind in ("image", "audio")]
+        assert media and all("a1" in m for m in media)
 
     run(scenario())
 

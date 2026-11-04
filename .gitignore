@@ -22,3 +22,5 @@ Thumbs.db
 # sample pages are business assets; keep them out of a public repo
 knowledge/pages/
 knowledge/Pages/
+# the demo audio (Prof. Marco's voice), same rule as the pages; copy it to the server with scp (docs/HOSTING.md)
+knowledge/Audio Sample/

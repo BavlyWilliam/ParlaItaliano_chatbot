@@ -33,7 +33,11 @@ def knowledge_dir(tmp_path: Path) -> Path:
     ]
     data["sample_pages"] = {"a2": ["https://example.test/a2-1.png", "https://example.test/a2-2.png"],
                             "a1": ["https://example.test/a1-1.png"]}
+    data["sample_audio"] = {"a2": ["https://example.test/a2.mp3"], "a1": ["https://example.test/a1.mp3"]}
     data["hours"] = {"timezone": "Africa/Cairo", "start": "00:00", "end": "23:59"}
+    # The tests written before 5 Nov 2026 describe the payment details right after the method; the name and WhatsApp
+    # number first (the default) is tested in tests/test_contact_and_callback_2026_11_05.py.
+    data["payment"]["ask_contact_first"] = False
     (dest / "business.yaml").write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     return dest
 

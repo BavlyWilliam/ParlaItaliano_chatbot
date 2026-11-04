@@ -1,5 +1,13 @@
 # Parla Italiano sales bot: business facts and fixed message templates.
 #
+# 5 Nov 2026 (Bavly, after the 3-4 Nov chats): the bot greets as Prof. Marco's personal assistant and learns the
+#   customer's motive first, then the level, then the need, before any price. A demo (two pages + an Audio Books
+#   track in Prof. Marco's voice) goes out whenever someone asks to see or hear it first (sample_audio below).
+#   The weekly Sessions are no longer fixed at Saturday 12:00: morning or evening, as the customer asks, and
+#   Prof. Marco sets the time with each student according to his schedule and theirs (5 of the people who got an
+#   offer in Oct-Nov said Saturday noon didn't fit).
+#   Their name and WhatsApp number come before the transfer details (not after the screenshot), and someone who
+#   asks to talk to Prof. Marco leaves a WhatsApp number and a time; he calls them (templates details_* and callback_*).
 # Everything the bot is allowed to say about the product lives here.
 # Fill every value marked REQUIRED before you set LIVE_MODE=true.
 # The bot refuses to start in live mode while a REQUIRED value is empty.
@@ -75,6 +83,10 @@ extra_prices:
   # facts once it is; until then the bot hands that question to a person.
 
 payment:
+  # 5 Nov 2026 (Bavly): their name and WhatsApp number before the transfer details (and before a person sets a
+  # session time), not after the screenshot. false = the old order (details at once, the number with the screenshot).
+  # It is one more step before paying: compare yes -> paid with it on and off.
+  ask_contact_first: true
   # One or two methods, in button order. A button shows the name (max 20 characters).
   # "details" is the exact line a customer transfers to. Only the code sends it; the AI never sees it.
   methods:
@@ -83,10 +95,10 @@ payment:
     - name: "محفظة"
       details: "رقم 01210766749"
 
-# The weekly group sessions that come with every book (decided 13 Oct). 25 Oct: Marco told a customer evening
-# times are available too (see facts).
+# The weekly group sessions that come with every book (decided 13 Oct). 5 Nov 2026 (Bavly): flexible, morning or
+# evening as the customer asks; Prof. Marco sets the time with each student according to his schedule and theirs.
 sessions:
-  slot: "كل سبت الساعة 12 الضهر"
+  slot: "Session كل أسبوع، الصبح أو بالليل حسب ظروفك"
   length: "ساعة"
   group_max: 8
   platform: "Google Classroom"
@@ -119,9 +131,13 @@ hours:
 # Facts the AI may use. Nothing else about the product, prices or sessions.
 facts:
   - "Prof. Marco Ashraf بيدرّس إيطالي من الصفر لحد A2، أونلاين، وكمان بيجهّز الطلاب لدخول دون بوسكو."
+  - "المساعد اللي بيرد في الشات هو المساعد الشخصي لـ Prof. Marco، وهو مساعد آلي (AI). Prof. Marco والفريق بيردوا بنفسهم لما حد يطلب يكلمهم."
+  - "فيه Demo مجاني قبل الحجز: صفحتين من الكتاب وتسجيل من الـ Audio Books بصوت Prof. Marco، عشان تشوف طريقة الشرح وتسمع النطق. الكود هو اللي بيبعته."
+  - "الـ Sessions لايف أونلاين مع Prof. Marco، مش فيديوهات متسجلة: بيتكلم مع الطلاب ويدربهم على المحادثة والـ Grammar."
+  - "المستوى الواحد بياخد حوالي شهر: 4 Sessions، Session كل أسبوع، والمذاكرة بين الحصص من الكتاب والـ Audio Books."
   - "كتاب A1 للي بيبدأ من الصفر. كتاب A2 للي خلص A1. معظم اللي بيكلمونا بيبدأوا من الصفر، فبيبدأوا بـA1."
   - "Package الكتاب (A1 أو A2) مش PDF وبس: الكتاب مشروح بالمصري ومعاه نسخة Audio Books بصوت Prof. Marco لكل وحدة تسمع منها النطق الصح وتقلده، و4 Online Sessions مع Prof. Marco (حصة كل أسبوع، ساعة)، وجروب واتساب للأسئلة بنرد فيه يومياً. بـ 250 جنيه للمستوى كله، بتتدفع مرة واحدة، مش كل شهر."
-  - "الحصص الأربعة جماعية في مجموعة صغيرة (8 بحد أقصى)، كل سبت الساعة 12 الضهر، الحصة ساعة، على Google Classroom. ولو الميعاد مش مناسب فيه مواعيد بالليل."
+  - "الـ 4 Sessions اللي مع الكتاب في مجموعة صغيرة (8 بحد أقصى)، Session كل أسبوع، الحصة ساعة، على Google Classroom. المواعيد مرنة حسب طلب حضرتك: الصبح أو بالليل، وProf. Marco بيحدد الميعاد بنفسه حسب جدوله وجدول حضرتك. مفيش يوم أو ساعة ثابتة، ومحدش غير Prof. Marco بيأكد الميعاد."
   - "الكتاب فيه Grammar وVocabulary ومحادثات لأهم المواقف اليومية وتدريبات وامتحانات ومراجعات، وكل مستوى بعد كده نفس النظام."
   - "Conversation Sessions لمستوى A1 وA2: الحصة بـ 100 جنيه، أونلاين على Google Classroom، من غير كتاب. بتتحجز حصة بحصة والميعاد بيتفق عليه مع الفريق."
   - "Conversation Sessions لمستوى B1 (للي خلص A2): الحصة بـ 150 جنيه، أونلاين على Google Classroom."
@@ -163,11 +179,22 @@ units:
 sample_pages:
   a2:
     # The paths must match the file names exactly (a missing space made both A2 images fail before 17 Oct).
+    # 5 Nov 2026: the A2 content page was renamed; the old name made every A2 "send pages" go to a person.
     - "knowledge/Pages/a2/A2 Cover Screenshot 1 .png"
-    - "knowledge/Pages/a2/A2 Page Screenshot content. png.png"
+    - "knowledge/Pages/a2/A2 Page Screenshot content.png"
   a1:
     - "knowledge/Pages/a1/A1 Cover Screensshot1 .png"
     - "knowledge/Pages/a1/A1 Page Screenshot 1 .png"
+
+# The demo's audio (5 Nov 2026): one Audio Books track per book in Prof. Marco's voice, sent after the pages.
+# Public https URLs or local paths (uploaded to Meta once). mp3 up to 25 MB. Instagram needs https URLs.
+# A1: Unità 1 (about 3.5 min) goes with the "Sounds and spelling rules" page. A2: the Unit 1 conversation
+# (about 3.3 min) goes with the "Conversation: My Daily Life" page.
+sample_audio:
+  a1:
+    - "knowledge/Audio Sample/Unita 1 A1.mp3"
+  a2:
+    - "knowledge/Audio Sample/Conversazione sample A2.mp3"
 
 quick_replies:
   # 8 of the 10 people who said their level or named a book on 11-17 Oct were beginners, so that button comes first.
@@ -204,11 +231,12 @@ quick_replies:
   after_samples:
     - ["عجبني، عايز أحجز", "BOOK_NOW"]
     - ["عندي سؤال", "QUESTION"]
+  # 5 Nov 2026: the pages come with an Audio Books track now, so the button says Demo.
   samples_a2:
-    - ["ابعت الصفحات", "SAMPLES_A2"]
+    - ["ابعت الـ Demo", "SAMPLES_A2"]
     - ["عندي سؤال", "QUESTION"]
   samples_a1:
-    - ["ابعت صفحات A1", "SAMPLES_A1"]
+    - ["ابعت الـ Demo", "SAMPLES_A1"]
     - ["عندي سؤال", "QUESTION"]
   # The offer to someone who isn't sure of their level ends with the free test, not the sample pages.
   test_offer:
@@ -240,18 +268,27 @@ templates:
   # Rapport and the customer's situation first, then the offer: Prof. Marco and the sessions, with the book as
   # the tool. Moves from Never Split the Difference: an honest reason before a question, labels, a summary they
   # can answer «بالظبط» to, "what" questions (never "why"), and no-oriented closes. Each step is one tap.
+  # 5 Nov 2026 (Bavly): «Hi, I'm Prof. Marco's personal assistant, tell me how I can help you», and the motive first.
+  # Buttons: quick_replies.reason. Then the level, then the need (each step skipped if they already said it).
   opener: |-
-    أهلاً بحضرتك في Parla Italiano مع Prof. Marco Ashraf.
-    قبل ما أقولك التفاصيل، عايز أفهم حضرتك الأول عشان أرشحلك اللي يناسبك فعلاً.
-    هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
+    أهلاً بحضرتك، أنا المساعد الشخصي لـ Prof. Marco Ashraf في Parla Italiano، ومبسوط إنك كلمتنا.
+    عشان أقدر أساعدك وأرشحلك اللي يناسبك فعلاً، احكيلي الأول: إيه اللي مخليك حابب تتعلم إيطالي؟
+  # The first line when the chat starts with something else (a demo request).
+  greeting: |-
+    أهلاً بحضرتك، أنا المساعد الشخصي لـ Prof. Marco Ashraf في Parla Italiano.
+  # «What services do you offer?» (Meta's ice-breaker): one line on what we do, then the motive. No price yet.
+  opener_services: |-
+    أهلاً بحضرتك، أنا المساعد الشخصي لـ Prof. Marco Ashraf في Parla Italiano.
+    Prof. Marco بيعلّم إيطالي أونلاين من الصفر لحد A2، بكتب مشروحة بالمصري ومعاها Audio Books بصوته عشان النطق الصح، وSessions لايف معاه، وكمان Conversation Sessions لحد B1.
+    عشان أرشحلك الأنسب ليك: إيه اللي مخليك حابب تتعلم إيطالي؟
   # The first line of a late answer (the catch-up found a message the bot never received, 10+ minutes old).
   late_sorry: |-
     آسفين جداً على التأخير في الرد.
   # The first message asked the price. The promise is kept: a second price question gets price_card at once.
   opener_price: |-
-    أهلاً بحضرتك في Parla Italiano مع Prof. Marco Ashraf.
-    أكيد هقولك التكلفة بالظبط. عندنا كذا اختيار حسب المستوى، فمش عايز أرشحلك حاجة مش مناسبة.
-    سؤال سريع: هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
+    أهلاً بحضرتك، أنا المساعد الشخصي لـ Prof. Marco Ashraf في Parla Italiano.
+    أكيد هقولك التكلفة بالظبط. عندنا كذا Package، ومش عايز أرشحلك حاجة مش مناسبة ليك.
+    قولي الأول: إيه اللي مخليك حابب تتعلم إيطالي؟
   # 1 Nov: worded to match the team's sales style: «طب كويس إنك...»,
   # «إيه الهدف من تعلم الإيطالي بالنسبة لحضرتك؟», English course words (Level, Package, Sessions) inside Egyptian Arabic.
   ask_goal:
@@ -270,8 +307,25 @@ templates:
   # «حاجة تانية»: their goal in their own words first; the AI sums it up and the code asks what they need.
   ask_goal_other: |-
     تمام. احكيلي في كلمتين: الإيطالي هيفرق معاك في إيه؟
-  # The probing question before the offer (1 Nov): one true line about their goal, then what they need most.
+  # 5 Nov 2026: the motive came first; this is the level question, with one true line about their motive.
+  ask_level:
+    label:
+      work: "حلو جداً، الشغل بيفرق فيه إنك تتكلم بثقة، مش بس تفهم."
+      study: "تمام جداً، الدراسة محتاجة أساس قوي في الـ Grammar والـ Vocabulary."
+      travel: "حلو جداً، في السفر أهم حاجة إنك تعرف تتعامل في المواقف اليومية."
+      school: "تمام جداً، المدرسة محتاجة أساس واضح ومذاكرة منظمة."
+      italy: "ربنا يوفقك هناك، التعامل اليومي من غير اللغة بيبقى صعب فعلاً."
+      concentrix: "حلو جداً، ربنا يوفقك. إنترفيو Concentrix بيعتمد على إنك تتكلم وتفهم بالإيطالي."
+    question: |-
+      وبالنسبة للإيطالي نفسه: هتبدأ من الصفر، ولا درست قبل كده؟
+  # The probing question before the offer (1 Nov): one true line about what they just told us, then what they need.
   ask_need:
+    # 5 Nov: after the level (the motive came first). The team's own words: «مفيش مشكلة خالص، هنبتدي مع بعض».
+    after_level:
+      beginner: "تمام جداً، مفيش أي مشكلة خالص. هنبدأ مع بعض من الأول، خطوة بخطوة."
+      studying_a1: "طب كويس إنك ذاكرت إيطالي قبل كده، والأساس بيرجع بسرعة."
+      finished_a1: "حلو إنك خلصت A1، دي أصعب خطوة."
+      finished_a2: "ممتاز، خلصت A2 يعني عندك أساس كويس جداً."
     label:
       work: "الشغل بيفرق فيه جداً إنك تتكلم بثقة، مش بس تفهم."
       study: "الدراسة محتاجة أساس قوي في الـ Grammar والـ Vocabulary."
@@ -298,8 +352,9 @@ templates:
     italy: " عشان حياتك في إيطاليا"
   # The book package, the way Marco and Bavly explain it: what you get, «يعني بتاخد الـ Grammar مع تطبيق للمحادثة».
   # 1 Nov 2026 (Bavly): the Audio Books and the pronunciation first, then the sessions. Order: offer_book, offer_body.
+  # 5 Nov 2026: the Sessions' time is flexible (morning or evening) and Prof. Marco sets it with them.
   offer_body: |-
-    ومعاك 4 Online Sessions مع Prof. Marco في مجموعة صغيرة ({group_max} بحد أقصى)، حصة كل أسبوع، بيتابعك فيها خطوة بخطوة ويصحح نطقك، وأي سؤال بين الحصص بيترد عليه يومياً في جروب واتساب. يعني بتاخد الـ Grammar والنطق مع تطبيق للمحادثة.
+    ومعاك 4 Online Sessions مع Prof. Marco في مجموعة صغيرة ({group_max} بحد أقصى)، Session كل أسبوع الصبح أو بالليل، وProf. Marco بيحدد الميعاد معاك حسب جدولك وجدوله. بيتابعك فيها خطوة بخطوة ويصحح نطقك، وأي سؤال بين الحصص بيترد عليه يومياً في جروب واتساب. يعني بتاخد الـ Grammar والنطق مع تطبيق للمحادثة.
   offer_book:
     a1: "اللي بنقدمه مش PDF وبس: كتاب A1 بنسخة Audio Books بصوت Prof. Marco، كل وحدة متسجلة على QR code، فبتسمع النطق الصح وتقلده، والشرح بالمصري."
     a2: "اللي بنقدمه مش PDF وبس: كتاب A2 بنسخة Audio Books بصوت Prof. Marco، 12 وحدة متسجلة تسمع منها النطق الصح، وبعد كل وحدة امتحان قصير يوريك وصلت لفين."
@@ -316,7 +371,10 @@ templates:
   offer_price_bundle: |-
     الكتابين مع 8 حصص مع Prof. Marco والجروب، بـ{price} جنيه.
   offer_close: |-
-    يبقى غلط لو بعتلك صفحتين من الكتاب تشوف طريقة الشرح بنفسك؟
+    يبقى غلط لو بعتلك صفحتين من الكتاب وتسجيل بصوت Prof. Marco، تشوف وتسمع بنفسك؟
+  # 5 Nov 2026: the offer to someone who already got the demo. Buttons: after_samples (the yes leads to payment).
+  offer_close_after_demo: |-
+    وحضرتك شوفت الـ Demo وسمعت النطق بنفسك. فيه حاجة حابب تتأكد منها قبل ما تبدأ؟
   offer_close_test: |-
     يبقى غلط لو بعتلك لينك الاختبار تعمله الأول؟
   # A beginner who wants to speak: honest advice first.
@@ -334,9 +392,9 @@ templates:
     بصراحة الإنترفيو محتاج مستوى كويس في الكلام، فالأنسب تبدأ بالأساس الأول، وبعد كده فيه حصص مخصوص للتحضير لإنترفيو Concentrix.
   # They picked a time for the per-session offer: a person confirms the time and sends the payment details.
   slot_ack: |-
-    تمام، {slot}. حد من الفريق هيأكد معاك الميعاد وطريقة الحجز حالاً.
+    تمام، {slot}. Prof. Marco هيظبط الميعاد على جدوله وجدولك، وحد من الفريق هيأكد معاك الميعاد وطريقة الحجز حالاً.
   slot_ack_closed: |-
-    تمام، {slot}. الفريق هيأكد معاك الميعاد وطريقة الحجز أول ما نفتح الساعة {hours_start}.
+    تمام، {slot}. Prof. Marco هيظبط الميعاد على جدوله وجدولك، والفريق هيأكد معاك الميعاد وطريقة الحجز أول ما نفتح الساعة {hours_start}.
   # A price question in the bot's first two messages (1 Nov: never the price that early). The honest reason, then
   # the open question again. The first ask is answered by opener_price; this is the second.
   price_hold: |-
@@ -359,7 +417,7 @@ templates:
   followup_1_level: |-
     ولا يهمك لو كنت مشغول. لما يبقى عندك دقيقة قولي: هتبدأ إيطالي من الصفر، ولا درست قبل كده؟
   followup_1_goal: |-
-    ولا يهمك لو كنت مشغول. عشان أرشحلك الأنسب، لما يبقى عندك دقيقة قولي: إيه الهدف من تعلم الإيطالي بالنسبة لحضرتك؟
+    ولا يهمك لو كنت مشغول. لما يبقى عندك دقيقة احكيلي، الإيطالي هيفرق معاك في إيه: شغل، سفر، دراسة، ولا حاجة تانية؟
   followup_1_need: |-
     ولا يهمك لو كنت مشغول. لما يبقى عندك دقيقة قولي: محتاج تركز أكتر على الكلام والمحادثة، ولا على القواعد والأساس؟
   followup_1_need_concentrix: |-
@@ -437,11 +495,22 @@ templates:
     REASON_ITALY: |-
       للي عايش في إيطاليا عندنا Conversation Package للتعامل اليومي، وكمان كتاب A2 فيه البيت والسوق والمواصلات، ومعاه 4 حصص مع Prof. Marco.
       يبقى غلط لو بعتلك صفحتين منه تشوفهم؟
+  # {book} is A1 or A2. Since 5 Nov 2026 the pages come with a track from the Audio Books (sample_audio).
   samples_caption: |-
-    دول صفحتين من الكتاب عشان تشوف طريقة الشرح بنفسك، وكل وحدة معاها تسجيلها بصوت Prof. Marco عشان النطق.
+    دي صفحتين من كتاب {book}، وتحتهم تسجيل من الـ Audio Books بصوت Prof. Marco، عشان تشوف طريقة الشرح وتسمع النطق الصح بنفسك.
+  # Used when sample_audio has no track for that book.
+  samples_caption_no_audio: |-
+    دي صفحتين من كتاب {book} عشان تشوف طريقة الشرح بنفسك، وكل وحدة معاها تسجيلها في الـ Audio Books بصوت Prof. Marco.
+  # A demo they asked for (5 Nov 2026), in Bavly's words from Hager's chat: «وحقك طبعاً تعرف المادة التعليمية
+  # وتشوف Demo الأول». Followed by samples_caption, the pages and the audio.
+  demo_intro: |-
+    وحقك طبعاً تشوف Demo قبل ما تقرر.
+  # After a demo sent before the offer: their opinion; the bot keeps learning their motive, level and need after it.
+  demo_check: |-
+    وباقي الكتاب كله ماشي بنفس الطريقة، خطوة بخطوة. إيه رأيك في الشرح والنطق؟
   # After the pages: their opinion, never the payment question (1 Nov). Buttons: after_samples.
   samples_check: |-
-    ولو فيه أي سؤال أنا معاك. إيه رأيك في طريقة الشرح؟
+    ولو فيه أي سؤال أنا معاك. إيه رأيك في طريقة الشرح والنطق؟
   samples_missing: |-
     ثانية واحدة، حد من الفريق هيبعتلك الصفحات حالاً.
   # «عجبني، عايز أحجز» / «معاكم»: they said yes, so now the payment choice.
@@ -451,13 +520,47 @@ templates:
     تحب تدفع بـ{method_1} ولا {method_2}؟
   choice_close_single: |-
     الدفع بـ{method_1}. أبعتلك البيانات دلوقتي؟
+  # 5 Nov 2026: sent once their name and WhatsApp number arrived (details_ask), so it doesn't ask for them again.
   payment_steps: |-
     تمام. حوّل {price} جنيه على {method}: {details}
-    وبعد التحويل ابعت هنا صورة التحويل واسم حضرتك ورقم الواتساب، والكتاب والـ Audio Books ولينك الحصص يوصلوك على واتساب خلال {delivery}.
+    وبعد التحويل ابعت صورة التحويل هنا، والكتاب والـ Audio Books ولينك الحصص يوصلوك على الواتساب اللي بعته خلال {delivery}، وProf. Marco بيحدد معاك ميعاد الـ Sessions حسب جدولك وجدوله.
     هتحوّل إمتى تقريباً؟
+  # ---- Name and WhatsApp number before the transfer (5 Nov 2026, Bavly) -------------------------------------
+  # They said yes and picked a method: the number first, then the transfer details. The time is optional here.
+  details_ask: |-
+    تمام. قبل ما أبعتلك بيانات التحويل، ابعتلي اسم حضرتك ورقم الواتساب اللي نبعتلك عليه الكتاب والـ Audio Books. ولو تحب قولي الـ Sessions تناسبك أكتر الصبح ولا بالليل؟
+  # They sent a short answer without a number (once).
+  details_reask: |-
+    عشان أبعتلك بيانات التحويل، محتاج بس اسم حضرتك ورقم الواتساب اللي نبعتلك عليه الكتاب.
+  # They sent the time but not the number.
+  details_number: |-
+    تمام، {slot}. ابعتلي بس اسم حضرتك ورقم الواتساب وأبعتلك بيانات التحويل.
+  # Sessions sold one at a time: the number before Prof. Marco sets the time with them.
+  details_ask_sessions: |-
+    تمام. عشان Prof. Marco يظبط معاك الميعاد على جدوله وجدولك، ابعتلي اسم حضرتك ورقم الواتساب.
+  details_ask_sessions_slot: |-
+    تمام، {slot}. عشان Prof. Marco يظبط معاك الميعاد على جدوله وجدولك، ابعتلي اسم حضرتك ورقم الواتساب.
+  followup_1_details: |-
+    ولا يهمك لو كنت مشغول. لما يبقى عندك دقيقة، ابعتلي اسم حضرتك ورقم الواتساب وأبعتلك بيانات التحويل على طول.
+  # ---- «عايز أكلم بروف ماركو» (5 Nov 2026, Bavly): their WhatsApp number and the time that suits them ---------
+  callback_ask: |-
+    أكيد. عشان Prof. Marco يكلمك بنفسه، ابعتلي رقم الواتساب بتاعك، وقولي الوقت اللي يناسبك أكتر: الصبح ولا بالليل؟
+  callback_time: |-
+    تمام، وصلني الرقم. وProf. Marco يكلمك إمتى أحسن ليك: الصبح ولا بالليل؟
+  callback_number: |-
+    تمام، {slot}. ابعتلي رقم الواتساب اللي Prof. Marco يكلمك عليه.
+  # {when}: الصبح | بالليل | في أقرب وقت
+  callback_done: |-
+    تمام، وصلني. Prof. Marco هيكلمك {when} على الواتساب.
+  followup_1_callback: |-
+    لسه حابب Prof. Marco يكلمك؟ ابعتلي رقم الواتساب والوقت اللي يناسبك.
+  # 5 Nov 2026: their name and WhatsApp number came before the transfer; Prof. Marco sets the Sessions with them.
   screenshot_received: |-
-    شكراً، وصلت صورة التحويل. هنراجعها ونبعتلك الكتاب ومواعيد الحصص على واتساب.
-    ابعتلي اسم حضرتك ورقم الواتساب اللي يوصل عليه الكتاب.
+    شكراً، وصلت صورة التحويل. هنراجعها ونبعتلك الكتاب والـ Audio Books على الواتساب اللي بعته، وProf. Marco هيحدد معاك ميعاد الـ Sessions حسب جدولك وجدوله.
+  # A screenshot from someone who never sent their number (paid before the bot asked).
+  screenshot_received_need_contact: |-
+    شكراً، وصلت صورة التحويل. هنراجعها ونبعتلك الكتاب على واتساب.
+    ابعتلي اسم حضرتك ورقم الواتساب اللي يوصل عليه الكتاب، وقولي الـ Sessions تناسبك أكتر الصبح ولا بالليل.
   ask_screenshot: |-
     تمام. ابعت صورة التحويل هنا عشان نراجعها ونبعتلك الكتاب على واتساب.
   payment_issue_open: |-
@@ -480,10 +583,10 @@ templates:
   handoff_closed: |-
     وصلت رسالتك. الفريق بيرد من {hours_start} لـ {hours_end}، وهنكمل مع حضرتك أول ما نفتح.
   followup_1_no_samples: |-
-    تحب أبعتلك صفحتين من الكتاب تشوفهم قبل ما تقرر؟
+    تحب أبعتلك صفحتين من الكتاب وتسجيل بصوت Prof. Marco تشوفهم قبل ما تقرر؟
   # 1 Nov: no payment question after the pages; their opinion first (buttons: after_samples).
   followup_1_after_samples: |-
-    لو فيه أي حاجة حابب تتأكد منها قبل ما تقرر، أنا معاك. عجبتك طريقة الشرح في الصفحات؟
+    لو فيه أي حاجة حابب تتأكد منها قبل ما تقرر، أنا معاك. عجبتك طريقة الشرح والنطق؟
   followup_1_awaiting_payment: |-
     بفكرك بس: {price} جنيه على {method}، والكتاب يوصلك أول ما تبعت صورة التحويل. فيه حاجة واقفة قدامك؟
   # Replaces the old «قررت تأجل الإيطالي شوية؟». Sent with the "checkin" buttons; timing: FOLLOWUP_2_MINUTES.

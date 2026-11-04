@@ -170,9 +170,16 @@ def is_courtesy(text: str) -> bool:
 # Click-to-Messenger ads show Meta's suggested questions, and 23 of 26 ad chats on 11-12 Oct opened with one
 # of them (often two at once). They are answered by code, instantly, never with «استفسار حضرتك بخصوص ايه».
 TOPIC_PATTERNS: dict[str, re.Pattern] = {
-    # «ممكن اعرف الباكدجات كلها» asks for the price too.
-    "price": re.compile(r"سعر|بكام|\bكام\b|تكلفه|تكلف|التمن|تمنه|الفلوس|price|cost|how much|"
+    # «ممكن اعرف الباكدجات كلها» asks for the price too. 5 Nov 2026: «فى كام مستوى عندكم» asks how many levels,
+    # not the price (Omar got the price hold and his level question again).
+    "price": re.compile(r"سعر|بكام|\bكام\b(?!\s*(?:مستوي|مستويات|level|ليفل|وحده|وحدات|حصه|حصص|سيشن|session|"
+                        r"صفحه|صفحات|ساعه|ساعات|يوم|ايام|شهر|شهور|اسبوع|دقيقه|دقايق|كتاب|كتب|طالب|واحد|مره))|"
+                        r"تكلفه|تكلف|التمن|تمنه|الفلوس|price|cost|how much|"
                         r"باكدج|باكيدج|باكدجات|الباقات|\bpackages?\b"),
+    # Meta's English ice-breakers («What services do you offer?», «Can I book an appointment?»): 4 Nov 2026 they went
+    # to the AI as a chat's first message and got a bare level question with no greeting.
+    "services": re.compile(r"\bservices?\b|\bwhat do you offer\b|\bappointment\b|خدمات|بتقدموا ايه|بتقدمو ايه|"
+                           r"عندكم ايه|عندكو ايه"),
     "books": re.compile(r"الكتب|كتب\b|الكتاب|كتاب|المنهج|book"),
     "daily": re.compile(r"كل يوم|يومي|يوميا|كل اليوم|daily|every day"),
     "details": re.compile(r"تفاصيل|معلومات|details|info\b|ممكن اعرف"),
@@ -214,7 +221,7 @@ ADMISSION_RE = re.compile(r"قبول|دون بوسكو|دون بسكو|don bosco
 
 
 def opener_topics(text: str) -> set[str]:
-    """Which of the standard questions a message asks: price, books, daily, details, offline, test."""
+    """Which of the standard questions a message asks: price, services, books, daily, details, offline, test."""
     t = normalize_text(text)
     topics = {name for name, pattern in TOPIC_PATTERNS.items() if pattern.search(t)}
     if "test" in topics and ADMISSION_RE.search(t):
@@ -335,6 +342,9 @@ def promise_time(when: set[str], now_local) -> tuple[object | None, str]:
 WANTS_HUMAN = re.compile(
     r"(?:عايز|عاوز|محتاج|ممكن|حابب|اريد|أريد) ?(?:ا|أ)?كلم|اكلم (?:حد|الاستاذ|مستر|بروف|prof|ماركو|marco)|"
     r"كلمني|بني ?ادم|حد من الفريق|موظف|خدمه العملاء|"
+    # 5 Nov 2026: «ممكن أتكلم مع بروف ماركو؟», «ابعتلي رقم المستر», «خليه يكلمني»
+    r"(?:ا|ن)?تكلم مع (?:حد|بروف|prof|ماركو|marco|المستر|مستر|الاستاذ|الدكتور)|"
+    r"(?:رقم|نمره) (?:بروف|prof|ماركو|marco|المستر|مستر|الاستاذ|الدكتور)|يكلمني|يتصل بيا|\bcall me\b|"
     r"\b(?:3a[yw]z|3awz|3ayez|momken|7abeb)? ?a(?:k|kh)a?l(?:e)?m\b|\bkalem(?:ny|ni)\b|"
     r"\b(?:real person|human|agent|talk to (?:someone|marco|a person))\b")
 
@@ -381,10 +391,36 @@ def reminder_request(text: str, now_local) -> dict | None:
 
 # ---------------------------------------------------------------------------- contact details (offline leads)
 PHONE_IN_TEXT = re.compile(r"(?:\+?20|0)?1[0125][\s-]?\d{3,4}[\s-]?\d{4}")
+# 5 Nov 2026: a WhatsApp number before the transfer or for a call from Prof. Marco. Egyptian mobiles, or an
+# international number (customers in Italy: +39 3xx...).
+INTL_PHONE = re.compile(r"(?:\+|\b00)\d{1,3}[\s-]?\d[\d\s-]{7,14}\d")
 
 
 def has_phone(text: str) -> bool:
     return bool(PHONE_IN_TEXT.search(normalize_text(text)))
+
+
+def has_whatsapp_number(text: str) -> bool:
+    t = normalize_text(text)
+    return bool(PHONE_IN_TEXT.search(t) or INTL_PHONE.search(t))
+
+
+# The time that suits them for the Sessions or a call (5 Nov 2026). «صباح الخير» / «مساء الخير» are greetings.
+GREETINGS_RE = re.compile(r"(?:صباح|مساء) (?:الخير|النور|الفل|الورد)|good (?:morning|evening)")
+TIME_PREFS = (
+    ("أي وقت", re.compile(r"(?:اي|أي) وقت|في اي وقت|any ?time|مش فارق|مش فارقه|زي ما تحب")),
+    ("بالليل", re.compile(r"بالليل|بليل|\bليل|المسا|مساء|بعد الشغل|evening|night|\bbel?leil\b")),
+    ("الصبح", re.compile(r"الصبح|صباحا|صباحي|بدري|الضهر|الظهر|morning|\bel ?sob7\b")),
+)
+
+
+def time_pref(text: str) -> str | None:
+    """«بالليل», «الصبح», «أي وقت», or None. Not a greeting like «مساء الخير»."""
+    t = GREETINGS_RE.sub(" ", normalize_text(text))
+    for label, pattern in TIME_PREFS:
+        if pattern.search(t):
+            return label
+    return None
 
 
 # ---------------------------------------------------------------------------- "I finished the test"
@@ -403,3 +439,39 @@ DELETE_DATA = re.compile(r"(?:احذف|امسح|احذفو|امسحو|احذفي
 
 def wants_data_deleted(text: str) -> bool:
     return bool(DELETE_DATA.search(normalize_text(text)))
+
+
+# ---------------------------------------------------------------------------- "can I see / hear it first?"
+# 3-4 Nov 2026: three people asked to try before paying and none got a demo from the bot: «لازم يكون فى ديمو سيشن
+# على الاقل اجرب طريقه الشرح», «ممكن تبعتلي نموذج صفحة من كتاب A1 ودقيقة صوت عشان أجرب قبل ما ادفع؟»,
+# «عايزاشوف المحاضر». The demo (sample pages + an Audio Books track) is sent by code.
+DEMO_RE = re.compile(
+    r"ديمو|\bdemo\b|\bsample\b|\btrial\b|عينه|نموذج|تجريبي|"
+    r"\b(?:ا|ن)?جرب(?:ه|ها)?\b|"
+    r"اشوف (?:ال)?(?:شرح|محتوي|كتاب|صفح|محاضر|مدرس|استاذ|مستر|بروف|prof|طريقه الشرح)|"
+    r"اسمع (?:ال)?(?:صوت|نطق|تسجيل|audio|اوديو|بروف|prof|مدرس|شرح)|"
+    r"دقيقه صوت|تسجيل صوتي|"
+    r"صفحتين|(?:ابعت|ابعتلي|ابعتيلي|ممكن|عايز|عاوز|عايزه|عاوزه)\s*(?:ا?شوف )?(?:ال)?صفحات|"
+    r"صفحه من (?:ال)?كتاب")
+
+
+def wants_demo(text: str) -> bool:
+    """«ممكن أشوف الصفحتين», «عايز ديمو», «أجرب الأول»: they want to see the book and hear the audio before deciding.
+    Not «مش محتاج ديمو» and not «جربت قبل كده»."""
+    t = normalize_text(text)
+    for clause, _ in clauses(t):
+        m = DEMO_RE.search(clause)
+        if not m:
+            continue
+        # «مفيش سيشن تجريبية؟» asks for one (4 Nov, Hager); «مش محتاج ديمو» doesn't.
+        if any(is_negation(w) and w not in {"ولا", "مفيش", "مافيش"} for w in _words(clause[:m.start()])[-3:]):
+            continue
+        return True
+    return False
+
+
+def is_long_question(text: str) -> bool:
+    """A message with several questions or a long paragraph (4 Nov: seven questions in one message). The scripted
+    steps would answer none of them, so the AI reads it."""
+    t = text or ""
+    return t.count("?") + t.count("؟") >= 2 or len(_words(normalize_text(t))) >= 25

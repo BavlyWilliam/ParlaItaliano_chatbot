@@ -144,7 +144,7 @@ def test_playground_chats_without_touching_the_live_bot(knowledge_dir):
         client.cookies.set("parla_admin", "adm")
         assert client.get("/playground").status_code == 200
         r = client.post("/playground/send", json={"chat": "t1", "text": "عايز أعرف سعر كتاب A2 – C2"}).json()
-        assert r["messages"][0]["buttons"][0]["payload"] == "LEVEL_BEGINNER"
+        assert r["messages"][0]["buttons"][0]["payload"] == "REASON_WORK"  # 5 Nov 2026: the motive first
         assert r["state"]["cell"] == "C2"
         r = client.post("/playground/send", json={"chat": "t1", "text": "غالي"}).json()
         assert r["ai"][0]["provider"] == "mock" and r["messages"][0]["text"] == "غالي؟"

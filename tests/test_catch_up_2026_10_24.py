@@ -79,8 +79,8 @@ def test_missed_messenger_price_question_gets_the_opener_with_an_apology(setting
         assert len(out) == 1 and out[0].channel == "fb"
         assert out[0].text.startswith(SORRY + "\nأهلاً بحضرتك")
         assert "أكيد هقولك التكلفة" in out[0].text  # opener_price: the price is promised
-        assert [p for _, p in out[0].quick_replies][:1] == ["LEVEL_BEGINNER"] or out[0].quick_replies
-        assert bot.store.get("fb-1")["stage"] == "qualifying_level"
+        assert [p for _, p in out[0].quick_replies][:1] == ["REASON_WORK"]  # 5 Nov 2026: the motive first
+        assert bot.store.get("fb-1")["stage"] == "qualifying_reason"
 
     run(scenario())
     close_bot(client)
